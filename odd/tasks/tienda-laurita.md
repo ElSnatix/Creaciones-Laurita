@@ -14,14 +14,24 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - S8 Web + app: "tener la página web y la aplicación". Decision: one codebase, installable, packageable for Play Store and App Store.
 - S9 Catalogue: "vestidos para bebés y niñas. Además, vende accesorios como por ejemplo balacas o toreros". Client will supply more images, including another main image.
 - S11 (design assumptions for S4, chosen by the parent, not user words): browsing, favorites and bag work without an account and are stored on the device; signing in merges them into the account (union of favorites; for the same product and size the larger quantity). Email and password sign-up with email confirmation, sign-in, sign-out and password recovery. Row-level security: a user reads and writes only their own rows; the catalogue is public read-only; stock and prices can never be written from the client. Without Supabase settings the store keeps running on the example catalogue and says accounts are not available yet.
+- S12 (design assumptions for S6 and the tracking part of S1, chosen by the parent, not user words):
+  - Buying works with or without an account. Buyer fields: full name, email, phone, department, city, address, optional details for delivery, and acceptance of the personal data policy (Ley 1581) with its date. No identity document is asked for.
+  - The server computes every price and total from its own catalogue. The client only sends product, size and quantity.
+  - Shipping cost lives in a one-row settings table and starts empty. While it is empty no order can be created, and the shopper is told to ask by WhatsApp. The real cost is pending from the user.
+  - Creating an order reserves stock in the same transaction. Unpaid orders release it two hours after creation; the Wompi link expires after 30 minutes. A payment approved after the release takes stock again, or is flagged for the owner when there is none. Money received is never ignored.
+  - Payment uses Wompi Web Checkout (https://checkout.wompi.co/p/, GET). Each attempt has its own unique reference, because Wompi does not allow reusing a completed one. Only the mandatory parameters, redirect-url and expiration-time go in the link: no buyer data in URLs.
+  - Integrity signature: SHA-256 of reference + amount in cents + currency + expiration time + integrity value, on the server only.
+  - Payment result: only the Wompi event confirms it, never the return page. Verify the checksum from the event's own `signature.properties` order + timestamp + events value; the reference is not covered by it, so then read the transaction from the Wompi API by id and trust only that answer (id, status, reference, amount, currency). Answer 200 only once handled; anything else makes Wompi retry (30 minutes, 3 hours, 24 hours).
+  - Events are idempotent and may arrive repeated or out of order. Amount or currency mismatches, a second approved payment for one order, and voided payments are flagged for the owner, never silently accepted.
+  - Orders are visible to their owner when signed in. Anyone else needs both the order code (random, hard to guess) and the email, and then sees status and items but not the address or phone.
 
 ## Tasks
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
 - [x] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — inline — done, see L9
 - [x] T3 Product page, size guide, filters, search, local wishlist and bag (S2, S3, S10) — inline — done, see L9
 - [x] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — gentle-ai-worker + parent fixes, commits c237285..; not yet run against a real Supabase project, high risk: security
-- [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) — pending, high risk: security
-- [ ] T6 Order tracking (S1) — pending
+- [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) (S12) — in progress, route: gentle-ai-worker, high risk: security
+- [ ] T6 Order tracking (S1) (S12) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
 
 ## Log
@@ -38,3 +48,5 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L11 T4 evidence: 47 Vitest tests and the build pass (worker and parent runs). Access rules tested in PGlite with a stand-in auth schema; never run against a real Supabase project. Visual check of /cuenta pending. Project settings to apply are in README.md (minimum password length 8, redirect URLs, email confirmation). T7 needs deep links for email links.
 - L12 T4 native review (lineage review-40244c8b4fb5675b, a1c518c..ffafc89): approved and acknowledged after one correction (unsaved changes were erased when the session could not be restored). Follow-ups fixed afterwards: PKCE sign-in links, bag quantity lowered while the account loads. Open follow-ups: email send limits reported as success, two tabs with stale data, tests for the real recovery events, second sign-out does not retry saving, errors are not logged.
 - L13 T4 independent verification of c835e51: access rules held against every attack in PGlite; one failure (F1): with two tabs open, a lost session erased unsaved changes. Fixed with its regression tests, plus F2 (sign-out did not warn about unsaved removals): RED 4 failed, GREEN 56/56. Accepted: F3, a parked user's changes are dropped when someone else signs in on the same device (privacy over recovery); F5, sizes are not tied to audience in the database. For T5 (F6): revoke default grants on functions and sequences explicitly.
+- L14 T4 fix review (lineage review-7261341f9460b69e, ffafc89..221bbf9): approved and acknowledged. Open follow-ups: PKCE email links opened in another browser need an in-app explanation (now also sign-up confirmation), unit test for quantities lowered while loading.
+- L15 T5 sources, read 2026-12-26: https://docs.wompi.co/docs/colombia/widget-checkout-web/ (parameters, signature order, unique references, return page is informative only), https://docs.wompi.co/docs/colombia/eventos/ (checksum, retries), https://docs.wompi.co/docs/colombia/ambientes-y-llaves/ (sandbox and production base URLs).
