@@ -19,7 +19,7 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
 - [x] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — inline — done, see L9
 - [x] T3 Product page, size guide, filters, search, local wishlist and bag (S2, S3, S10) — inline — done, see L9
-- [ ] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — implemented by gentle-ai-worker, independent review pending, high risk: security
+- [x] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — gentle-ai-worker + parent fixes, commits c237285..; not yet run against a real Supabase project, high risk: security
 - [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) — pending, high risk: security
 - [ ] T6 Order tracking (S1) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
@@ -37,4 +37,4 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L10 Slice boundary 1: commit a1c518c (T2, T3), about 1034 authored lines. Native assessment: medium, not due (under_budget).
 - L11 T4 evidence: 47 Vitest tests and the build pass (worker and parent runs). Access rules tested in PGlite with a stand-in auth schema; never run against a real Supabase project. Visual check of /cuenta pending. Project settings to apply are in README.md (minimum password length 8, redirect URLs, email confirmation). T7 needs deep links for email links.
 - L12 T4 native review (lineage review-40244c8b4fb5675b, a1c518c..ffafc89): approved and acknowledged after one correction (unsaved changes were erased when the session could not be restored). Follow-ups fixed afterwards: PKCE sign-in links, bag quantity lowered while the account loads. Open follow-ups: email send limits reported as success, two tabs with stale data, tests for the real recovery events, second sign-out does not retry saving, errors are not logged.
-- L13 T4 independent verification: pending.
+- L13 T4 independent verification of c835e51: access rules held against every attack in PGlite; one failure (F1): with two tabs open, a lost session erased unsaved changes. Fixed with its regression tests, plus F2 (sign-out did not warn about unsaved removals): RED 4 failed, GREEN 56/56. Accepted: F3, a parked user's changes are dropped when someone else signs in on the same device (privacy over recovery); F5, sizes are not tied to audience in the database. For T5 (F6): revoke default grants on functions and sequences explicitly.

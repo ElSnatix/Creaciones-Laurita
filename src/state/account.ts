@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseBag } from '../lib/bag';
 import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
-import { EMPTY, apply, diff, isEmpty, mergeWithEdits, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
+import { EMPTY, apply, diff, mergeWithEdits, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
 
 /**
  * Whose data is on the device, and what the server is known to hold for them (null until merged).
@@ -34,6 +34,12 @@ const readDevice = (): Saved => ({
   favorites: parseFavorites(readStored('laurita.favorites')),
   bag: parseBag(readStored('laurita.bag')),
 });
+
+/** Whether another tab has already ended this user's session on purpose, or signed someone else in. */
+function leftInAnotherTab(userId: string): boolean {
+  const device = readOwner();
+  return readStored('laurita.signed-out') === userId || (!!device && device.owner !== userId);
+}
 
 function readOwner(): Owner | null {
   const value = readStored('laurita.account') as Record<keyof Owner, unknown> | null;
@@ -85,6 +91,19 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
     store('laurita.account', next);
   }
 
+  /**
+   * The session is missing but may come back: unsaved changes wait, hidden, for their owner.
+   * Tabs share the device, so this starts from what is stored there and adds this tab's changes.
+   */
+  function park(own: Owner) {
+    const device = readOwner();
+    const kept = device ? apply(device.parked ?? readDevice(), diff(own.base ?? EMPTY, current.current)) : current.current;
+    const base = device ? device.base : own.base;
+    // Once another tab has parked or cleared the data, the device holds the visitor's picks.
+    commit(device && !device.parked ? EMPTY : readDevice());
+    remember(hasUnsaved(base, kept) ? { owner: own.owner, base, parked: kept } : null);
+  }
+
   /** Sends one kind of change at a time until the server matches what the user sees. */
   async function write(active: Session): Promise<boolean> {
     setSyncError(null);
@@ -125,7 +144,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
   function flush(): Promise<boolean> {
     const active = session.current;
     if (!active) return Promise.resolve(true);
-    if (!active.base) return Promise.resolve(isEmpty(current.current));
+    if (!active.base) return Promise.resolve(!hasUnsaved(owner.current?.base ?? null, current.current));
     active.writing ??= write(active).finally(() => {
       active.writing = null;
     });
@@ -141,15 +160,21 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
         commit(merge(current.current, own.parked));
         remember({ owner: own.owner, base: own.base });
       } else if (own && own.owner !== user?.id) {
-        // Account data is never shown to a visitor or to someone else. If the session is only
-        // missing, unsaved changes wait for their owner, unless another tab already signed out.
-        const waiting = !user && !signedOut && readOwner()?.owner === own.owner;
-        const parked = own.parked ?? (hasUnsaved(own.base, current.current) ? current.current : undefined);
-        // While parked, what is on screen belongs to the visitor and stays.
-        if (!own.parked) commit(EMPTY);
-        remember(waiting && parked ? { ...own, parked } : null);
+        // Account data is never shown to a visitor or to someone else.
+        if (user || signedOut) {
+          // While parked, what is on screen belongs to the visitor and stays.
+          if (!own.parked) commit(EMPTY);
+          remember(null);
+          store('laurita.signed-out', own.owner);
+        } else if (leftInAnotherTab(own.owner)) {
+          owner.current = null;
+          commit(readDevice());
+        } else if (!own.parked) park(own);
       }
-      if (user && !owner.current) remember({ owner: user.id, base: null });
+      if (user && !owner.current) {
+        remember({ owner: user.id, base: null });
+        store('laurita.signed-out', null);
+      }
       if (session.current?.userId !== user?.id) {
         session.current = user ? { userId: user.id, base: null, writing: null } : null;
         sessions.current += 1;

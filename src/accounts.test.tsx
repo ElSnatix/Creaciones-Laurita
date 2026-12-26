@@ -414,6 +414,21 @@ test('signing out with unsaved changes asks before losing them', async () => {
   expect(stored()).toEqual(EMPTY);
 });
 
+test('signing out warns about removals that never reached the account', async () => {
+  const { backend, data } = fakeBackend({ ana: { favorites: ['vestido-globos'], bag: [] } }, ANA);
+  open('/', backend);
+  await waitFor(() => expect(link(/Favoritos/)).toBe('Favoritos1'));
+  cleanup();
+  const again = fakeBackend(data, ANA);
+  again.backend.loadSaved.mockRejectedValue(new Error('offline'));
+  open('/', again.backend);
+  await screen.findByRole('alert');
+  await userEvent.click(heart('Vestido Globos'));
+  await go('/cuenta');
+  await press('Cerrar sesión');
+  expect(again.backend.signOut).not.toHaveBeenCalled();
+});
+
 test('a line with less stock than saved is shown capped and not rewritten', async () => {
   const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 4), line('vestido-globos', 10, 2)] } }, ANA);
   backend.loadProducts.mockResolvedValue([{ ...SAMPLE_PRODUCTS[3], stock: { 8: 2, 10: 0 } }]);

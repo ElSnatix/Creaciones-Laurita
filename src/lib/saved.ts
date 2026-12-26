@@ -15,8 +15,6 @@ export const parseSaved = (value: unknown): Saved => {
   return { favorites: parseFavorites(favorites), bag: parseBag(bag) };
 };
 
-export const isEmpty = (saved: Saved) => !saved.favorites.length && !saved.bag.length;
-
 const sameLine = (a: BagLine, b: BagLine) => a.productId === b.productId && a.size === b.size;
 
 /** What has to change to turn `from` into `to`. */
