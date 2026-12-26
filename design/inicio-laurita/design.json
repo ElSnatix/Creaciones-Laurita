@@ -1,0 +1,4 @@
+{"title":"Inicio de Creaciones Laurita","brief":"Página de inicio de una tienda colombiana de vestidos para bebés y niñas, al estilo de las grandes tiendas de moda","feature":"odd/tasks/tienda-laurita.md","artboards":[
+{"file":"01-vitrina.html","title":"Vitrina","tradeoff":"La más parecida a H&M: foto principal y filtros horizontales. Depende de una buena foto principal.","width":1440,"height":1000},
+{"file":"02-album.html","title":"Álbum","tradeoff":"La más alegre y con más marca: portada fucsia con las modelos. Muestra menos productos por pantalla.","width":1440,"height":1000},
+{"file":"03-catalogo.html","title":"Catálogo directo","tradeoff":"Portada fucsia con una sola foto grande y filtros laterales. Los productos quedan un poco más abajo y la portada necesita una foto de buena resolución.","width":1440,"height":1000}]}

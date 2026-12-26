@@ -1,0 +1,11 @@
+<style>
+.top{border:0}.cover{background:var(--pink);color:#fff;overflow:hidden}.cover .wrap{display:grid;grid-template-columns:1.25fr .8fr .8fr;gap:22px;align-items:end;padding-top:44px}
+.cover h1{font-size:clamp(2.6rem,5.4vw,5rem);margin-bottom:26px}.cover .main{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between}.cover .main img{width:100%;aspect-ratio:16/8;object-fit:cover;border-radius:18px 18px 0 0}
+.look{border:0;padding:0;background:none;border-radius:120px 120px 0 0;overflow:hidden;height:500px;transition:transform .5s var(--ease)}.look img{width:100%;height:100%;object-fit:cover;object-position:top}.look:hover{transform:translateY(-12px)}.look:nth-child(3){height:430px}.cover :focus-visible{outline-color:#fff}
+.shop{padding-top:52px;display:grid;gap:18px}.filters{background:var(--mint);border-radius:18px;padding:20px 24px}
+.grid{grid-template-columns:repeat(3,1fr);gap:40px 28px}.pic{border-radius:22px}
+@media(max-width:760px){.cover .wrap{grid-template-columns:1fr 1fr;gap:12px;padding-top:26px}.cover .main{grid-column:1/-1}.cover .main img{display:none}.cover h1{margin:0 0 6px}.look{height:250px}.look:nth-child(3){height:215px}.look{border-radius:64px 64px 0 0}.grid{grid-template-columns:1fr 1fr;gap:24px 12px}.card:first-child:nth-last-child(odd):not(:only-child){grid-column:1/-1}.filters{padding:4px 16px}.shop{padding-top:24px}}
+</style>
+{{HEADER}}
+<main><section class="cover"><div class="wrap"><div class="main"><h1>Vestidos con lazos, tul y mucho color</h1><img src="{{hero}}" alt="Una bebé y una niña con vestidos de flores, sentadas en un jardín"></div><button class="look" data-open="1"><img src="{{v1}}" alt="Ver Vestido Elefantita"></button><button class="look" data-open="2"><img src="{{v2}}" alt="Ver Vestido Cuadros Gris"></button></div></section>
+<section class="wrap shop" id="productos"><h2>Encuentra el suyo</h2>{{FILTERS}}<div>{{GRID}}</div></section></main>{{FOOTER}}

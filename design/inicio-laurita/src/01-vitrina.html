@@ -1,0 +1,11 @@
+<style>
+.hero{display:grid;grid-template-columns:1.15fr 1fr;background:var(--blush)}.hero img{width:100%;height:100%;min-height:430px;max-height:480px;object-fit:cover}
+.say{padding:48px clamp(28px,5vw,84px);display:grid;gap:18px;align-content:center;justify-items:start}.say h1{font-size:clamp(2.2rem,4.2vw,3.8rem);color:var(--pink)}.say p{max-width:38ch;font-size:1.1rem}
+.cats{display:flex;gap:34px}.cats button{border:0;background:none;min-height:50px;padding:0;font-weight:700;border-bottom:3px solid transparent;transition:.2s}.cats button:hover{border-color:var(--logo);color:var(--pink)}
+.shop{padding-top:44px}.shop h2{margin-bottom:22px}.filters{border-block:1px solid var(--line);padding:18px 0;margin-bottom:10px}
+@media(max-width:760px){.hero{grid-template-columns:1fr}.hero img{min-height:0;aspect-ratio:16/10}.say{padding:28px 16px 32px}.cats{gap:22px;overflow-x:auto}.filters{padding:0}.shop{padding-top:28px}.shop h2{margin-bottom:10px}}
+</style>
+{{HEADER}}
+<nav class="wrap cats" aria-label="Categorías"><button data-cat="">Todo</button><button data-cat="Vestidos">Vestidos</button><button data-cat="Conjuntos">Conjuntos</button><button data-cat="Accesorios">Accesorios</button></nav>
+<main><section class="hero"><img src="{{hero}}" alt="Una bebé y una niña con vestidos de flores, sentadas en un jardín"><div class="say"><h1>Vestidos para jugar y celebrar</h1><p>Para bebés y niñas, con balacas y toreros para completar el conjunto.</p><a class="btn" href="#productos">Ver vestidos</a></div></section>
+<section class="wrap shop" id="productos"><h2>Elige su próximo vestido</h2>{{FILTERS}}{{GRID}}</section></main>{{FOOTER}}

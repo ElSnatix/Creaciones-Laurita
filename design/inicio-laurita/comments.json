@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "comments": [
+    {
+      "id": "nzjam2i0",
+      "file": "03-catalogo.html",
+      "selector": "body > main > section:nth-of-type(1)",
+      "excerpt": "Vestidos para bebés y niñas Filtra por talla y encuentra lo que le queda bien.",
+      "comment": "Quiero que esta parte sea como la segunda opcion, es decir portada fucsia, pero unicamente con esta foto pero mas grande.",
+      "createdAt": "2026-12-26T22:13:13.414Z",
+      "status": "resolved",
+      "sentAt": "2026-12-26T22:19:09.109Z",
+      "resolvedAt": "2026-12-26T22:19:44.778Z",
+      "resolution": "Portada fucsia con una sola foto grande, título nuevo, subtítulo eliminado, tallas de bebé 0 a 6 y de niña 8 a 16."
+    },
+    {
+      "id": "rrzmvkaq",
+      "file": "03-catalogo.html",
+      "selector": "body > main > section:nth-of-type(1) > div > h1",
+      "excerpt": "Vestidos para bebés y niñas",
+      "comment": "Vestidos con estilos únicos y diseños exclusivos",
+      "createdAt": "2026-12-26T22:15:09.982Z",
+      "status": "resolved",
+      "sentAt": "2026-12-26T22:19:09.109Z",
+      "resolvedAt": "2026-12-26T22:19:44.778Z",
+      "resolution": "Portada fucsia con una sola foto grande, título nuevo, subtítulo eliminado, tallas de bebé 0 a 6 y de niña 8 a 16."
+    },
+    {
+      "id": "0m113vh3",
+      "file": "03-catalogo.html",
+      "selector": "body > main > section:nth-of-type(1) > div > p",
+      "excerpt": "Filtra por talla y encuentra lo que le queda bien.",
+      "comment": "Quita esto",
+      "createdAt": "2026-12-26T22:15:28.307Z",
+      "status": "resolved",
+      "sentAt": "2026-12-26T22:19:09.109Z",
+      "resolvedAt": "2026-12-26T22:19:44.778Z",
+      "resolution": "Portada fucsia con una sola foto grande, título nuevo, subtítulo eliminado, tallas de bebé 0 a 6 y de niña 8 a 16."
+    },
+    {
+      "id": "4h1s769a",
+      "file": "03-catalogo.html",
+      "selector": "#grid > li:nth-of-type(2) > button:nth-of-type(1) > span:nth-of-type(3)",
+      "excerpt": "Bebé, tallas 6-12 m, 12-18 m, 2",
+      "comment": "Las tallas de bebes van de 0 a 6",
+      "createdAt": "2026-12-26T22:18:03.282Z",
+      "status": "resolved",
+      "sentAt": "2026-12-26T22:19:09.109Z",
+      "resolvedAt": "2026-12-26T22:19:44.778Z",
+      "resolution": "Portada fucsia con una sola foto grande, título nuevo, subtítulo eliminado, tallas de bebé 0 a 6 y de niña 8 a 16."
+    },
+    {
+      "id": "b3zwcxzr",
+      "file": "03-catalogo.html",
+      "selector": "#grid > li:nth-of-type(3) > button:nth-of-type(1) > span:nth-of-type(3)",
+      "excerpt": "Niña, tallas 2, 4, 6",
+      "comment": "Las tallas de niña son de 8 a 16",
+      "createdAt": "2026-12-26T22:18:21.791Z",
+      "status": "resolved",
+      "sentAt": "2026-12-26T22:19:09.109Z",
+      "resolvedAt": "2026-12-26T22:19:44.778Z",
+      "resolution": "Portada fucsia con una sola foto grande, título nuevo, subtítulo eliminado, tallas de bebé 0 a 6 y de niña 8 a 16."
+    }
+  ]
+}

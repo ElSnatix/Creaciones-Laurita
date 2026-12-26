@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.local
+*.log
+coverage/
+android/
+ios/
+.atl/
+design/*/.screenshots/

@@ -1,0 +1,11 @@
+<style>
+.top{border:0}.intro{background:var(--pink);color:#fff}.intro .wrap{display:grid;grid-template-columns:1fr 1.3fr;align-items:center;gap:48px;padding-top:36px}.intro h1{font-size:clamp(2.2rem,4.2vw,3.9rem);padding-bottom:36px}.intro img{width:100%;aspect-ratio:597/335;object-fit:cover;border-radius:120px 120px 0 0}
+.shop{display:grid;grid-template-columns:230px 1fr;gap:40px;padding-top:26px}.filters form{flex-direction:column;gap:22px}.filters{align-self:start;position:sticky;top:104px}.filters span{padding-inline:11px}
+.grid{grid-template-columns:repeat(3,1fr);gap:28px 20px}.card{background:#fff}.pic{border-radius:10px}
+@media(max-width:1000px){.shop{grid-template-columns:200px 1fr;gap:24px}.grid{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.intro .wrap{grid-template-columns:1fr;gap:20px;padding-top:26px}.intro h1{padding:0}.intro img{border-radius:64px 64px 0 0}.shop{grid-template-columns:minmax(0,1fr);gap:0;padding-top:8px}.filters{position:static;border-bottom:1px solid var(--line)}}
+</style>
+{{HEADER}}
+<main><section class="intro"><div class="wrap"><h1>Vestidos con estilos únicos y diseños exclusivos</h1><img src="{{hero}}" alt="Una bebé y una niña con vestidos de flores, sentadas en un jardín"></div></section>
+<section class="wrap shop" id="productos" aria-label="Productos">{{FILTERS}}<div>{{GRID}}</div></section></main>{{FOOTER}}
+<script>window.SIZES={'Bebé':['0','2','4','6'],'Niña':['8','10','12','14','16']};window.SIZES_CM={0:[44,43,62],2:[52,49,88],4:[56,52,102],6:[60,55,114],8:[64,58,126],10:[69,61,138],12:[75,64,150],14:[81,67,158],16:[86,70,163]}</script>
