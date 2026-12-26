@@ -4,8 +4,11 @@ import type { Saved } from './saved';
 
 export type { Saved };
 export type AuthUser = { id: string; email: string };
-/** `recovery` is true while the session comes from a password recovery link. */
-export type AuthState = { user: AuthUser | null; recovery: boolean };
+/**
+ * `recovery` is true while the session comes from a password recovery link. `signedOut` marks a
+ * sign-out the user asked for; any other missing session may only be unavailable for a while.
+ */
+export type AuthState = { user: AuthUser | null; recovery: boolean; signedOut?: boolean };
 export type LineKey = Pick<BagLine, 'productId' | 'size'>;
 
 /** Everything the store needs from the server. Every method rejects on failure. */

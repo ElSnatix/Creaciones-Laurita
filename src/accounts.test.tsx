@@ -336,6 +336,45 @@ test('a change that failed to save is sent again after a reload', async () => {
   await waitFor(() => expect(again.data.ana.favorites).toEqual(['vestido-globos']));
 });
 
+test('unsaved changes survive a session that cannot be restored, hidden until the same user returns', async () => {
+  const account = { favorites: ['conjunto-denim'], bag: [] };
+  const first = fakeBackend({ ana: account }, ANA);
+  first.backend.addFavorites.mockRejectedValue(new Error('offline'));
+  open('/', first.backend);
+  await waitFor(() => expect(link(/Favoritos/)).toBe('Favoritos1'));
+  await userEvent.click(heart('Vestido Globos'));
+  await screen.findByRole('alert');
+  cleanup();
+  // Reopened twice while the session cannot be restored; the visitor picks something meanwhile.
+  open('/', fakeBackend({}).backend);
+  await screen.findByRole('button', { name: 'Guardar Vestido Globos en favoritos' });
+  expect(link(/Favoritos/)).toBe('Favoritos');
+  cleanup();
+  const later = fakeBackend({ ana: account });
+  open('/', later.backend);
+  await screen.findByRole('button', { name: 'Guardar Vestido Globos en favoritos' });
+  await userEvent.click(heart('Vestido Elefantita'));
+  await act(async () => later.emit({ user: ANA, recovery: false }));
+  await waitFor(() =>
+    expect([...later.data.ana.favorites].sort()).toEqual(['conjunto-denim', 'vestido-elefantita', 'vestido-globos']),
+  );
+  expect(link(/Favoritos/)).toBe('Favoritos3');
+});
+
+test('unsaved changes of one user never reach another one', async () => {
+  const { backend, data, emit } = fakeBackend({}, ANA);
+  backend.addFavorites.mockRejectedValueOnce(new Error('offline'));
+  open('/', backend);
+  await screen.findByRole('button', { name: 'Guardar Vestido Globos en favoritos' });
+  await userEvent.click(heart('Vestido Globos'));
+  await screen.findByRole('alert');
+  await act(async () => emit({ user: null, recovery: false }));
+  await act(async () => emit({ user: BEA, recovery: false }));
+  expect(link(/Favoritos/)).toBe('Favoritos');
+  expect(data.bea).toEqual(EMPTY);
+  expect(JSON.stringify({ ...localStorage })).not.toContain('vestido-globos');
+});
+
 test('a failed account load is visible and can be retried', async () => {
   const { backend } = fakeBackend({ ana: { favorites: ['vestido-globos'], bag: [] } }, ANA);
   const load = backend.loadSaved.getMockImplementation()!;

@@ -14,11 +14,12 @@ function check<T extends { error: unknown }>(result: T): T {
 export function supabaseBackend(client: SupabaseClient): Backend {
   // Subscribed at creation so a recovery link is noticed even before the interface mounts.
   let state: AuthState | null = null;
+  let signingOut = false;
   const listeners = new Set<(s: AuthState) => void>();
   client.auth.onAuthStateChange((event, session) => {
     const user = session?.user ? { id: session.user.id, email: session.user.email ?? '' } : null;
     const stillRecovering = state?.recovery === true && state.user?.id === user?.id && event !== 'USER_UPDATED';
-    const next = { user, recovery: !!user && (event === 'PASSWORD_RECOVERY' || stillRecovering) };
+    const next = { user, recovery: !!user && (event === 'PASSWORD_RECOVERY' || stillRecovering), signedOut: !user && signingOut };
     state = next;
     listeners.forEach((listener) => listener(next));
   });
@@ -70,7 +71,12 @@ export function supabaseBackend(client: SupabaseClient): Backend {
       check(await client.auth.updateUser({ password }));
     },
     async signOut() {
-      check(await client.auth.signOut({ scope: 'local' }));
+      signingOut = true;
+      try {
+        check(await client.auth.signOut({ scope: 'local' }));
+      } finally {
+        signingOut = false;
+      }
     },
     async loadSaved(userId) {
       const [favorites, bag] = await Promise.all([

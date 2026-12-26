@@ -46,7 +46,7 @@ export function fakeBackend(accounts: Record<string, Saved> = {}, signedIn: Auth
       emit({ ...state, recovery: false });
     }),
     signOut: vi.fn(async () => {
-      emit({ user: null, recovery: false });
+      emit({ user: null, recovery: false, signedOut: true });
     }),
     loadSaved: vi.fn(async (id: string) => structuredClone(of(id))),
     addFavorites: vi.fn(async (id: string, ids: string[]) => {

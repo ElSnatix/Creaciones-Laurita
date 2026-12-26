@@ -4,8 +4,11 @@ import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
 import { EMPTY, apply, diff, isEmpty, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
 
-/** Whose data is on the device, and what the server is known to hold for them (null until merged). */
-type Owner = { owner: string; base: Saved | null };
+/**
+ * Whose data is on the device, and what the server is known to hold for them (null until merged).
+ * `parked` holds their unsaved data, out of sight, while their session is unavailable.
+ */
+type Owner = { owner: string; base: Saved | null; parked?: Saved };
 /** One per sign-in. Requests that outlive it are ignored. */
 type Session = { userId: string; base: Saved | null; writing: Promise<boolean> | null };
 export type SyncError = 'load' | 'save' | null;
@@ -33,10 +36,17 @@ const readDevice = (): Saved => ({
 });
 
 function readOwner(): Owner | null {
-  const value = readStored('laurita.account') as { owner?: unknown; base?: unknown } | null;
+  const value = readStored('laurita.account') as Record<keyof Owner, unknown> | null;
   if (typeof value?.owner !== 'string') return null;
-  return { owner: value.owner, base: value.base ? parseSaved(value.base) : null };
+  return {
+    owner: value.owner,
+    base: value.base ? parseSaved(value.base) : null,
+    ...(value.parked ? { parked: parseSaved(value.parked) } : {}),
+  };
 }
+
+const hasUnsaved = (base: Saved | null, now: Saved) =>
+  Object.values(diff(base ?? EMPTY, now)).some((changes) => changes.length > 0);
 
 /**
  * Favorites and bag. They live on the device; while signed in they are also kept in the account.
@@ -124,11 +134,20 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
 
   useEffect(() => {
     if (!backend) return;
-    return backend.subscribeAuth(({ user, recovery }) => {
-      // Account data never stays behind for a signed-out visitor or for someone else.
-      if (owner.current && owner.current.owner !== user?.id) {
-        commit(EMPTY);
-        remember(null);
+    return backend.subscribeAuth(({ user, recovery, signedOut }) => {
+      const own = owner.current;
+      if (own && own.owner === user?.id && own.parked) {
+        // The owner is back: their unsaved data returns, plus what was picked meanwhile.
+        commit(merge(current.current, own.parked));
+        remember({ owner: own.owner, base: own.base });
+      } else if (own && own.owner !== user?.id) {
+        // Account data is never shown to a visitor or to someone else. If the session is only
+        // missing, unsaved changes wait for their owner, unless another tab already signed out.
+        const waiting = !user && !signedOut && readOwner()?.owner === own.owner;
+        const parked = own.parked ?? (hasUnsaved(own.base, current.current) ? current.current : undefined);
+        // While parked, what is on screen belongs to the visitor and stays.
+        if (!own.parked) commit(EMPTY);
+        remember(waiting && parked ? { ...own, parked } : null);
       }
       if (user && !owner.current) remember({ owner: user.id, base: null });
       if (session.current?.userId !== user?.id) {
