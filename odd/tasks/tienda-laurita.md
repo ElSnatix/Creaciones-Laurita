@@ -16,8 +16,8 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 
 ## Tasks
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
-- [ ] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — in progress
-- [ ] T3 Product page, size guide, filters, search (S2, S3) — pending
+- [x] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — inline — done, see L9
+- [x] T3 Product page, size guide, filters, search, local wishlist and bag (S2, S3, S10) — inline — done, see L9
 - [ ] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — pending, high risk: security
 - [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) — pending, high risk: security
 - [ ] T6 Order tracking (S1) — pending
@@ -32,3 +32,4 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L6 User comments on 03-catalogo.html, verbatim: "Quiero que esta parte sea como la segunda opcion, es decir portada fucsia, pero unicamente con esta foto pero mas grande." / "Vestidos con estilos únicos y diseños exclusivos" / "Quita esto" (hero subtitle) / "Las tallas de bebes van de 0 a 6" / "Las tallas de niña son de 8 a 16". Assumption: even sizes (0,2,4,6 and 8,10,12,14,16); to be confirmed.
 - L7 User approval, verbatim: "1.Si de 2 en 2. 2.Si propuesta 3 con los comentarios que te di." Chosen artboard: 03-catalogo.html; 01 and 02 are alternatives.
 - L8 Architecture: Vite + React + TypeScript single-page app, Supabase (Postgres with row-level security + Edge Functions), Capacitor for the stores. Why: one static bundle runs on the web and inside the native apps; prices are always computed on the server. Tradeoff: less SEO than server rendering.
+- L9 T2 and T3 evidence: 11 Vitest tests and the build pass; checked in Chrome at 1440 and 500 px. The browser check found a crash the tests missed (an effect returned the promise of window.scrollTo); reproduced RED 11/11 under StrictMode, then GREEN. Catalogue, prices, stock and measurements are examples.
