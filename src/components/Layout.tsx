@@ -5,11 +5,11 @@ import { useShop } from '../state/shop';
 import { Icon, type IconName } from './Icon';
 
 function Tools() {
-  const { favorites, bagCount } = useShop();
+  const { favorites, bagCount, user } = useShop();
   const tools: { to: string; icon: IconName; label: string; count?: number }[] = [
     { to: '/favoritos', icon: 'heart', label: 'Favoritos', count: favorites.length },
     { to: '/rastrear', icon: 'truck', label: 'Rastrear' },
-    { to: '/cuenta', icon: 'user', label: 'Ingresar' },
+    { to: '/cuenta', icon: 'user', label: user ? 'Mi cuenta' : 'Ingresar' },
     { to: '/bolso', icon: 'bag', label: 'Bolso', count: bagCount },
   ];
   return tools.map((t) => (
@@ -63,8 +63,29 @@ function Search() {
   );
 }
 
+function SyncNotice() {
+  const { syncError, retrySync } = useShop();
+  if (!syncError) return null;
+  return (
+    <div className="wrap notice" role="alert">
+      <p>
+        {syncError === 'load'
+          ? 'No pudimos cargar lo guardado en tu cuenta.'
+          : 'No pudimos guardar tus cambios en tu cuenta. Siguen en este dispositivo.'}
+      </p>
+      <button className="link" onClick={retrySync}>Reintentar</button>
+    </div>
+  );
+}
+
 export function Layout() {
   const { pathname } = useLocation();
+  const { recovery } = useShop();
+  const navigate = useNavigate();
+  // A recovery link may land on any page; take the user to the new password form once.
+  useEffect(() => {
+    if (recovery && pathname !== '/cuenta') navigate('/cuenta', { replace: true });
+  }, [recovery]);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -80,7 +101,10 @@ export function Layout() {
           <nav className="tools" aria-label="Accesos"><Tools /></nav>
         </div>
       </header>
-      <main id="contenido" tabIndex={-1}><Outlet /></main>
+      <main id="contenido" tabIndex={-1}>
+        <SyncNotice />
+        <Outlet />
+      </main>
       <footer>
         <div className="wrap foot">
           <div>

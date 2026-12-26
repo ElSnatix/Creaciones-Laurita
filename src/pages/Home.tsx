@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router';
+import { CatalogState } from '../components/CatalogState';
 import { Filters } from '../components/Filters';
 import { ProductCard } from '../components/ProductCard';
 import { filterProducts } from '../lib/catalog';
@@ -6,7 +7,7 @@ import { whatsappUrl } from '../lib/format';
 import { useShop } from '../state/shop';
 
 export function Home() {
-  const { products } = useShop();
+  const { products, catalogStatus } = useShop();
   const [params, setParams] = useSearchParams();
   const results = filterProducts(products, params);
   const reset = () => setParams({}, { replace: true, preventScrollReset: true });
@@ -21,6 +22,9 @@ export function Home() {
       </section>
       <section className="wrap shop" id="productos" aria-label="Productos">
         <Filters />
+        {catalogStatus !== 'ready' ? (
+          <CatalogState />
+        ) : (
         <div>
           <div className="status">
             <span role="status">{results.length} {results.length === 1 ? 'producto' : 'productos'}</span>
@@ -44,6 +48,7 @@ export function Home() {
             </div>
           )}
         </div>
+        )}
       </section>
     </>
   );

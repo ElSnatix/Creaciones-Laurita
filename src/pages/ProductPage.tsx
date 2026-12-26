@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
+import { CatalogState } from '../components/CatalogState';
 import { Icon } from '../components/Icon';
 import { MEASUREMENTS, sizesOf } from '../lib/catalog';
 import { cop, whatsappUrl } from '../lib/format';
@@ -8,10 +9,11 @@ import { NotFound } from './Messages';
 
 export function ProductPage() {
   const { id } = useParams();
-  const { products, favorites, toggleFavorite, addToBag } = useShop();
+  const { products, catalogStatus, favorites, toggleFavorite, addToBag } = useShop();
   const [size, setSize] = useState<number | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const product = products.find((p) => p.id === id);
+  if (catalogStatus !== 'ready') return <div className="wrap page"><CatalogState /></div>;
   if (!product) return <NotFound />;
   const sizes = sizesOf(product);
   const saved = favorites.includes(product.id);

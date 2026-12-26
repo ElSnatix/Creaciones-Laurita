@@ -3,12 +3,13 @@
   "chosen": "03-catalogo.html",
   "handoffs": {
     "03-catalogo.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-26T22:23:30.290Z",
       "startedAt": "2026-12-26T22:23:39.917Z",
-      "implementedAt": null,
-      "feature": "odd/tasks/tienda-laurita.md"
+      "implementedAt": "2026-12-26T22:29:49.034Z",
+      "feature": "odd/tasks/tienda-laurita.md",
+      "previewUrl": "http://127.0.0.1:5173/"
     }
   }
 }

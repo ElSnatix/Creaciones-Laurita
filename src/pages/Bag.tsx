@@ -1,15 +1,24 @@
 import { Link } from 'react-router';
-import { MAX_PER_LINE } from '../lib/bag';
+import { CatalogState } from '../components/CatalogState';
+import { MAX_PER_LINE, availableOf } from '../lib/bag';
 import { cop } from '../lib/format';
 import { useShop } from '../state/shop';
 
 export function Bag() {
-  const { products, bag, changeQuantity } = useShop();
+  const { products, catalogStatus, bag, changeQuantity } = useShop();
   const lines = bag.flatMap((line) => {
     const product = products.find((p) => p.id === line.productId);
-    return product ? [{ ...line, product }] : [];
+    return product ? [{ ...line, quantity: availableOf(line, product), product }] : [];
   });
   const total = lines.reduce((sum, l) => sum + l.product.price * l.quantity, 0);
+
+  if (catalogStatus !== 'ready' && bag.length)
+    return (
+      <div className="wrap page">
+        <h1>Tu bolso</h1>
+        <CatalogState />
+      </div>
+    );
 
   if (!lines.length)
     return (
@@ -33,6 +42,7 @@ export function Bag() {
               <div>
                 <Link to={`/producto/${product.id}`} viewTransition><strong>{product.name}</strong></Link>
                 <p>Talla {size}</p>
+                {!quantity && <p className="error">Agotada</p>}
                 <div className="stepper">
                   <button aria-label={`Quitar una unidad de ${product.name}, talla ${size}`} onClick={() => changeQuantity(product, size, quantity - 1)}>−</button>
                   <span>{quantity}</span>

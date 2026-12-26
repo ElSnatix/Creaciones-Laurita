@@ -8,6 +8,10 @@ const matches = (line: BagLine, productId: string, size: number) => line.product
 export const quantityOf = (bag: BagLine[], productId: string, size: number) =>
   bag.find((l) => matches(l, productId, size))?.quantity ?? 0;
 
+/** Units of a line that can be bought now; the stored quantity is kept when the product is unknown. */
+export const availableOf = (line: BagLine, product?: Product) =>
+  product ? Math.min(line.quantity, product.stock[line.size] ?? 0, MAX_PER_LINE) : line.quantity;
+
 /** Sets a line's quantity, capped by stock; zero removes the line. */
 export function setQuantity(bag: BagLine[], product: Product, size: number, quantity: number): BagLine[] {
   const capped = Math.max(0, Math.min(quantity, product.stock[size] ?? 0, MAX_PER_LINE));

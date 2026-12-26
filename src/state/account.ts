@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from 'react';
+import { parseBag } from '../lib/bag';
+import type { AuthState, Backend } from '../lib/backend';
+import type { Product } from '../lib/catalog';
+import { EMPTY, apply, diff, isEmpty, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
+
+/** Whose data is on the device, and what the server is known to hold for them (null until merged). */
+type Owner = { owner: string; base: Saved | null };
+/** One per sign-in. Requests that outlive it are ignored. */
+type Session = { userId: string; base: Saved | null; writing: Promise<boolean> | null };
+export type SyncError = 'load' | 'save' | null;
+
+function readStored(name: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(name) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+function store(name: string, value: unknown) {
+  try {
+    if (value === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, JSON.stringify(value));
+  } catch {
+    // Storage can be blocked or full; the session keeps working in memory.
+  }
+}
+
+const readDevice = (): Saved => ({
+  favorites: parseFavorites(readStored('laurita.favorites')),
+  bag: parseBag(readStored('laurita.bag')),
+});
+
+function readOwner(): Owner | null {
+  const value = readStored('laurita.account') as { owner?: unknown; base?: unknown } | null;
+  if (typeof value?.owner !== 'string') return null;
+  return { owner: value.owner, base: value.base ? parseSaved(value.base) : null };
+}
+
+/**
+ * Favorites and bag. They live on the device; while signed in they are also kept in the account.
+ * The device remembers what the server last confirmed, so pending changes survive a reload and
+ * the sign-in merge happens once.
+ */
+export function useAccount(backend: Backend | null, products: Product[], catalogReady: boolean) {
+  const [saved, setSaved] = useState(readDevice);
+  const [auth, setAuth] = useState<AuthState & { known: boolean; session: number }>({
+    user: null,
+    recovery: false,
+    known: !backend,
+    session: 0,
+  });
+  const [syncError, setSyncError] = useState<SyncError>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  // Refs are updated at once, so quick successive events never work from stale values.
+  const current = useRef(saved);
+  const [initialOwner] = useState(readOwner);
+  const owner = useRef(initialOwner);
+  const session = useRef<Session | null>(null);
+  const sessions = useRef(0);
+  const catalog = useRef(products);
+  catalog.current = products;
+
+  function commit(next: Saved) {
+    current.current = next;
+    setSaved(next);
+    store('laurita.favorites', next.favorites);
+    store('laurita.bag', next.bag);
+  }
+
+  function remember(next: Owner | null) {
+    owner.current = next;
+    store('laurita.account', next);
+  }
+
+  /** Sends one kind of change at a time until the server matches what the user sees. */
+  async function write(active: Session): Promise<boolean> {
+    setSyncError(null);
+    const done = (changes: Parameters<typeof apply>[1]) => {
+      if (session.current !== active) return;
+      active.base = apply(active.base!, changes);
+      remember({ owner: active.userId, base: active.base });
+    };
+    const sold = (id: string, size?: number) =>
+      catalog.current.some((p) => p.id === id && (size === undefined || size in p.stock));
+    try {
+      while (session.current === active) {
+        const { addFavorites, removeFavorites, setLines, removeLines } = diff(active.base!, current.current);
+        // Rows for products the server does not offer would be rejected, so they are not sent.
+        if (addFavorites.length) {
+          const ids = addFavorites.filter((id) => sold(id));
+          if (ids.length) await backend!.addFavorites(active.userId, ids);
+          done({ addFavorites });
+        } else if (removeFavorites.length) {
+          await backend!.removeFavorites(active.userId, removeFavorites);
+          done({ removeFavorites });
+        } else if (setLines.length) {
+          const lines = setLines.filter((l) => sold(l.productId, l.size));
+          if (lines.length) await backend!.saveBagLines(active.userId, lines);
+          done({ setLines });
+        } else if (removeLines.length) {
+          await backend!.removeBagLines(active.userId, removeLines);
+          done({ removeLines });
+        } else return true;
+      }
+    } catch {
+      if (session.current === active) setSyncError('save');
+    }
+    return false;
+  }
+
+  /** Resolves true when nothing is left to save. */
+  function flush(): Promise<boolean> {
+    const active = session.current;
+    if (!active) return Promise.resolve(true);
+    if (!active.base) return Promise.resolve(isEmpty(current.current));
+    active.writing ??= write(active).finally(() => {
+      active.writing = null;
+    });
+    return active.writing;
+  }
+
+  useEffect(() => {
+    if (!backend) return;
+    return backend.subscribeAuth(({ user, recovery }) => {
+      // Account data never stays behind for a signed-out visitor or for someone else.
+      if (owner.current && owner.current.owner !== user?.id) {
+        commit(EMPTY);
+        remember(null);
+      }
+      if (user && !owner.current) remember({ owner: user.id, base: null });
+      if (session.current?.userId !== user?.id) {
+        session.current = user ? { userId: user.id, base: null, writing: null } : null;
+        sessions.current += 1;
+        setSyncError(null);
+      }
+      setAuth({ user, recovery, known: true, session: sessions.current });
+    });
+  }, [backend]);
+
+  useEffect(() => {
+    const active = session.current;
+    if (!backend || !catalogReady || !active || active.base) return;
+    let live = true;
+    const before = current.current;
+    setSyncError(null);
+    backend.loadSaved(active.userId).then(
+      (remote) => {
+        if (!live || session.current !== active) return;
+        const known = owner.current?.base;
+        const now = current.current;
+        // Already merged: replay what is still unsaved. Otherwise merge, keeping edits made meanwhile.
+        const next = known ? apply(remote, diff(known, now)) : apply(merge(before, remote), diff(before, now));
+        active.base = remote;
+        commit(next);
+        remember({ owner: active.userId, base: remote });
+        void flush();
+      },
+      () => {
+        if (live && session.current === active) setSyncError('load');
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, catalogReady, auth.session, attempt]);
+
+  return {
+    saved,
+    /** The latest value, even before React has rendered it. */
+    latest: () => current.current,
+    update(change: (now: Saved) => Saved) {
+      commit(change(current.current));
+      void flush();
+    },
+    user: auth.user,
+    recovery: auth.recovery,
+    authKnown: auth.known,
+    syncError,
+    retrySync() {
+      if (session.current?.base) void flush();
+      else setAttempt((n) => n + 1);
+    },
+    saveNow: flush,
+  };
+}

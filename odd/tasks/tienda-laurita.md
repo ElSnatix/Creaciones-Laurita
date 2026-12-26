@@ -13,12 +13,13 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - S7 Look: "un diseño moderno con algunas transiciones al interactuar con la pagina/aplicacion. Usa los colores amenos segun el logo"; reference stores: "Ella, H&M".
 - S8 Web + app: "tener la página web y la aplicación". Decision: one codebase, installable, packageable for Play Store and App Store.
 - S9 Catalogue: "vestidos para bebés y niñas. Además, vende accesorios como por ejemplo balacas o toreros". Client will supply more images, including another main image.
+- S11 (design assumptions for S4, chosen by the parent, not user words): browsing, favorites and bag work without an account and are stored on the device; signing in merges them into the account (union of favorites; for the same product and size the larger quantity). Email and password sign-up with email confirmation, sign-in, sign-out and password recovery. Row-level security: a user reads and writes only their own rows; the catalogue is public read-only; stock and prices can never be written from the client. Without Supabase settings the store keeps running on the example catalogue and says accounts are not available yet.
 
 ## Tasks
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
 - [x] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — inline — done, see L9
 - [x] T3 Product page, size guide, filters, search, local wishlist and bag (S2, S3, S10) — inline — done, see L9
-- [ ] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — pending, high risk: security
+- [ ] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — implemented by gentle-ai-worker, independent review pending, high risk: security
 - [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) — pending, high risk: security
 - [ ] T6 Order tracking (S1) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
@@ -33,3 +34,5 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L7 User approval, verbatim: "1.Si de 2 en 2. 2.Si propuesta 3 con los comentarios que te di." Chosen artboard: 03-catalogo.html; 01 and 02 are alternatives.
 - L8 Architecture: Vite + React + TypeScript single-page app, Supabase (Postgres with row-level security + Edge Functions), Capacitor for the stores. Why: one static bundle runs on the web and inside the native apps; prices are always computed on the server. Tradeoff: less SEO than server rendering.
 - L9 T2 and T3 evidence: 11 Vitest tests and the build pass; checked in Chrome at 1440 and 500 px. The browser check found a crash the tests missed (an effect returned the promise of window.scrollTo); reproduced RED 11/11 under StrictMode, then GREEN. Catalogue, prices, stock and measurements are examples.
+- L10 Slice boundary 1: commit a1c518c (T2, T3), about 1034 authored lines. Native assessment: medium, not due (under_budget).
+- L11 T4 evidence: 47 Vitest tests and the build pass (worker and parent runs). Access rules tested in PGlite with a stand-in auth schema; never run against a real Supabase project. Visual check of /cuenta pending. Project settings to apply are in README.md (minimum password length 8, redirect URLs, email confirmation). T7 needs deep links for email links.
