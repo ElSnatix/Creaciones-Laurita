@@ -45,3 +45,11 @@ export function merge(device: Saved, account: Saved): Saved {
     setLines: device.bag.filter((l) => l.quantity > quantityOf(account.bag, l.productId, l.size)),
   });
 }
+
+/** The merge when the device changed from `before` to `now` while the account was loading. */
+export function mergeWithEdits(before: Saved, now: Saved, account: Saved): Saved {
+  const { removeFavorites, removeLines, setLines } = diff(before, now);
+  // Removing or lowering is a deliberate choice; anything else follows the larger-quantity rule.
+  const lowered = setLines.filter((l) => l.quantity < quantityOf(before.bag, l.productId, l.size));
+  return apply(merge(now, account), { removeFavorites, removeLines, setLines: lowered });
+}

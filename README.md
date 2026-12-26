@@ -36,3 +36,5 @@ grants to the client roles.
 
 The database rules are tested locally with PGlite (`src/db/schema.test.ts`), with a stand-in
 for Supabase's `auth` schema and roles.
+
+Email links use the PKCE flow: a password recovery link must be opened in the same browser that asked for it.

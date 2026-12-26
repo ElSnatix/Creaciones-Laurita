@@ -110,5 +110,7 @@ export function supabaseBackend(client: SupabaseClient): Backend {
 export function createBackend(): Backend | null {
   const url = import.meta.env.VITE_SUPABASE_URL;
   const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-  return url && publishableKey ? supabaseBackend(createClient(url, publishableKey)) : null;
+  if (!url || !publishableKey) return null;
+  // PKCE: a link carrying someone else's session cannot sign this visitor in.
+  return supabaseBackend(createClient(url, publishableKey, { auth: { flowType: 'pkce' } }));
 }

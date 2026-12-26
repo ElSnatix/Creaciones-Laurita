@@ -254,6 +254,18 @@ test('edits made while the account is still loading are kept', async () => {
   expect(link(/Favoritos/)).toBe('Favoritos2');
 });
 
+test('adding a unit while the account loads never lowers the saved quantity', async () => {
+  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 3)] } }, ANA);
+  const slow = deferred<Saved>();
+  backend.loadSaved.mockReturnValue(slow.promise);
+  open('/producto/vestido-globos', backend);
+  await userEvent.click(await screen.findByRole('radio', { name: '8' }));
+  await press('Agregar al bolso');
+  await act(async () => slow.resolve(structuredClone(data.ana)));
+  expect(stored().bag).toEqual([line('vestido-globos', 8, 3)]);
+  expect(data.ana.bag).toEqual([line('vestido-globos', 8, 3)]);
+});
+
 test('signing out clears the account data and the next user does not get it', async () => {
   const { backend, data } = fakeBackend({ ana: { favorites: ['vestido-globos'], bag: [line('vestido-globos', 8, 2)] } });
   open('/cuenta', backend);

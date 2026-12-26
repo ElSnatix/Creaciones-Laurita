@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseBag } from '../lib/bag';
 import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
-import { EMPTY, apply, diff, isEmpty, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
+import { EMPTY, apply, diff, isEmpty, mergeWithEdits, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
 
 /**
  * Whose data is on the device, and what the server is known to hold for them (null until merged).
@@ -171,7 +171,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
         const known = owner.current?.base;
         const now = current.current;
         // Already merged: replay what is still unsaved. Otherwise merge, keeping edits made meanwhile.
-        const next = known ? apply(remote, diff(known, now)) : apply(merge(before, remote), diff(before, now));
+        const next = known ? apply(remote, diff(known, now)) : mergeWithEdits(before, now, remote);
         active.base = remote;
         commit(next);
         remember({ owner: active.userId, base: remote });
