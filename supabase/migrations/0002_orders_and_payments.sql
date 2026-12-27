@@ -183,6 +183,7 @@ declare
   v_subtotal integer;
   v_discount integer;
   v_dresses integer;
+  v_lock bigint;
   v_expired uuid[];
   v_order uuid;
   v_random text;
@@ -246,6 +247,20 @@ begin
   select shipping_cop into v_shipping from public.store_settings;
   if v_shipping is null then
     raise exception 'shipping_not_configured';
+  end if;
+
+  -- At most 3 open unpaid reserved orders per email or phone, so free reservations cannot pile up.
+  -- Submissions sharing either one wait for each other; the two locks are taken in one order.
+  for v_lock in
+    select h from unnest(array[hashtextextended('email:' || v_email, 0), hashtextextended('phone:' || v_phone, 0)]) h
+    order by h
+  loop
+    perform pg_advisory_xact_lock(v_lock);
+  end loop;
+  if (select greatest(count(*) filter (where email = v_email), count(*) filter (where phone = v_phone))
+      from public.orders
+      where stock_state = 'reserved' and payment_status <> 'paid' and reserved_until > now()) >= 3 then
+    raise exception 'too_many_open_orders';
   end if;
 
   -- Expired reservations are released first. Every size row touched is locked in one sorted pass.
@@ -327,7 +342,7 @@ declare
   v_order public.orders;
   v_number integer;
   v_reference text;
-  v_expires timestamptz := date_trunc('milliseconds', now() + interval '30 minutes');
+  v_expires timestamptz;
 begin
   select * into v_order from public.orders
     where code = upper(btrim(p_code)) and email = lower(btrim(p_email))
@@ -340,6 +355,8 @@ begin
   if v_order.stock_state <> 'reserved' or v_order.reserved_until <= now() then
     raise exception 'order_expired';
   end if;
+  -- The link never outlives the stock reservation.
+  v_expires := date_trunc('milliseconds', least(now() + interval '30 minutes', v_order.reserved_until));
   select count(*) + 1 into v_number from public.payment_attempts where order_id = v_order.id;
   if v_number > 20 then raise exception 'too_many_attempts'; end if;
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { CatalogState } from '../components/CatalogState';
+import { OpenOrder } from '../components/OpenOrder';
 import { PriceRows } from '../components/PriceSummary';
 import { MAX_PER_LINE, availableOf } from '../lib/bag';
 import { cop } from '../lib/format';
@@ -31,6 +32,7 @@ export function Bag() {
           <h1>Tu bolso está vacío</h1>
           <p>Elige un producto y su talla para empezar.</p>
           <Link className="btn" to="/" viewTransition>Ver productos</Link>
+          <OpenOrder />
         </div>
       </div>
     );
@@ -38,6 +40,7 @@ export function Bag() {
   return (
     <div className="wrap page">
       <h1>Tu bolso</h1>
+      <OpenOrder />
       <div className="bag">
         <ul>
           {priced.lines.map(({ product, size, quantity, listPrice, unitPrice, lineTotal }) => (

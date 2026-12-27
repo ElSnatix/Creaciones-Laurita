@@ -44,7 +44,12 @@ Email links use the PKCE flow: a password recovery link must be opened in the sa
 The shopper fills in their details at `/comprar` and pays on Wompi Web Checkout; card data never
 reaches this store. The server prices every order from its own catalogue (the browser sends only
 product, size and quantity), reserves the stock for two hours and signs a Wompi link that expires
-in 30 minutes. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
+in 30 minutes, or when the reservation ends if that is sooner. One email or phone can hold at most
+3 open unpaid orders at a time. That limit does not stop someone who changes both on every order:
+add a challenge or a per-client limit before launch.
+
+The browser tab keeps the unfinished checkout form (in `sessionStorage`, cleared when the order is
+created) and links back to its unpaid order from the bag and the checkout. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
 recorded: a payment counts only when Wompi's signed event arrives and the transaction read back
 from the Wompi API matches the order's amount and currency.
 
@@ -54,9 +59,9 @@ the same with `src/lib/pricing.ts`, and `src/db/orders.test.ts` keeps both equal
 - Shipping: one flat cost per order in `public.store_settings` (set to COP 20,000 by the migration).
   Change it with `update public.store_settings set shipping_cop = <pesos>;`. Setting it to `null`
   stops online orders and the checkout offers WhatsApp instead.
-- Dress discount: with 3 or more dress units in one order (any model or size), each dress unit costs
-  COP 10,000 less, never below zero. Accessories and sets neither count nor get it; shipping is not
-  discounted.
+- Dress discount: with 3 or more dress or set (Conjuntos) units in one order (any model or size),
+  each of those units costs COP 10,000 less, never below zero. Accessories neither count nor get it;
+  shipping is not discounted.
 
 Setup, once the Wompi account exists:
 
@@ -75,7 +80,7 @@ Setup, once the Wompi account exists:
    | `WOMPI_PUBLIC_KEY` | Public key, `pub_test_...` (sandbox) or `pub_prod_...` (production); it also selects the Wompi API |
    | `WOMPI_INTEGRITY_SECRET` | Integrity secret, signs the checkout link |
    | `WOMPI_EVENTS_SECRET` | Events secret, verifies the event checksum |
-   | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`) |
+   | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`). Must be `https` with a production key |
    | `ALLOWED_ORIGINS` | Comma-separated origins allowed to call create-order (the store's web addresses) |
 
    `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided to Edge Functions by Supabase. If any

@@ -458,3 +458,136 @@ test('the privacy page says what is collected and that the card stays with Wompi
   for (const piece of ['nombre', 'correo', 'celular', 'dirección', 'Wompi', 'nunca vemos los datos de tu tarjeta', '310 326 5383'])
     expect(text).toContain(piece);
 });
+
+const keys = (backend: ReturnType<typeof fakeBackend>['backend']) =>
+  backend.createOrder.mock.calls.map(([request]) => request.idempotencyKey);
+const go = (path: string) => act(async () => {
+  await router.navigate(path);
+});
+const orderLink = () => screen.queryByRole('link', { name: `Ver mi pedido ${CHECKOUT.code}` });
+
+test('S16e: buyer fields and the submission value survive the policy page and a reload, until the order is done', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  await screen.findByRole('alert');
+  await userEvent.click(screen.getByRole('link', { name: 'política de datos personales' }));
+  await screen.findByRole('heading', { name: 'Tratamiento de datos personales' });
+  await go('/comprar');
+  expect((await screen.findByLabelText('Nombre completo') as HTMLInputElement).value).toBe('Ana Pérez');
+  cleanup();
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  expect(field('Correo').value).toBe('ana@example.com');
+  expect(field('Departamento').value).toBe('Antioquia');
+  expect(policy().checked).toBe(true);
+  expect(JSON.stringify({ ...localStorage })).not.toContain('Ana Pérez');
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(keys(backend)[1]).toBe(keys(backend)[0]);
+  expect(sessionStorage.getItem('laurita.checkout')).toBeNull();
+});
+
+test('S16f: an unpaid order stays reachable from the checkout and the bag until it is paid', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  backend.createOrder.mockResolvedValue({ ...CHECKOUT, totalCop: 104900 });
+  open('/comprar', backend);
+  await fill();
+  expect(orderLink()).toBeNull();
+  await press(PAY);
+  await screen.findByText(/El total cambió/);
+  // Declining the new total, or coming back from Wompi.
+  expect(orderLink()!.getAttribute('href')).toBe(`/pedido/${CHECKOUT.code}`);
+  await go('/bolso');
+  await screen.findByRole('heading', { name: 'Tu bolso está vacío' });
+  expect(orderLink()).not.toBeNull();
+  await go('/comprar');
+  expect(orderLink()).not.toBeNull();
+  backend.loadOrder.mockResolvedValue(orderStatus({ paymentStatus: 'paid' }));
+  await userEvent.click(orderLink()!);
+  await screen.findByRole('heading', { name: 'Pago aprobado' });
+  await go('/bolso');
+  expect(orderLink()).toBeNull();
+});
+
+test('S16b: too many unpaid orders is explained and the bag is kept', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  backend.createOrder.mockRejectedValue(new CheckoutError('too_many_open_orders'));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  expect((await screen.findByRole('alert')).textContent).toContain('Ya tienes 3 pedidos sin pagar');
+  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(leaveTo).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['order_expired', 'Tu pedido anterior venció'],
+  ['already_paid', 'Tu pedido anterior ya está pagado'],
+  ['not_payable', 'Tu pedido anterior ya no se puede pagar'],
+])('S16g: after %s the next submission uses a new value', async (reason, text) => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  backend.createOrder.mockRejectedValueOnce(new CheckoutError(reason));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  expect((await screen.findByRole('alert')).textContent).toContain(text);
+  cleanup();
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(keys(backend)[1]).not.toBe(keys(backend)[0]);
+});
+
+test('S16h: a failed background check keeps the order on screen and keeps checking within the limit', async () => {
+  vi.useFakeTimers();
+  known();
+  const { backend } = fakeBackend();
+  open(ORDER_PATH, backend);
+  const wait = (ms: number) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await wait(0);
+  backend.loadOrder.mockRejectedValue(new Error('offline'));
+  for (let i = 0; i < 3; i++) await wait(5000);
+  screen.getByRole('heading', { name: 'Estamos confirmando tu pago' });
+  screen.getByText(/Vestido Globos/);
+  for (let i = 0; i < 40; i++) await wait(5000);
+  const calls = backend.loadOrder.mock.calls.length;
+  expect(calls).toBeGreaterThanOrEqual(10);
+  expect(calls).toBeLessThanOrEqual(11);
+  screen.getByRole('heading', { name: 'Estamos confirmando tu pago' });
+  fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+  await wait(0);
+  screen.getByText(/No pudimos actualizar/);
+  backend.loadOrder.mockResolvedValue(orderStatus({ paymentStatus: 'paid' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+  await wait(0);
+  screen.getByRole('heading', { name: 'Pago aprobado' });
+  expect(screen.queryByText(/No pudimos actualizar/)).toBeNull();
+});
+
+test.each([
+  ['already_paid', orderStatus({ paymentStatus: 'paid' }), 'Pago aprobado'],
+  ['order_expired', orderStatus({ paymentStatus: 'declined', expired: true }), 'El pedido venció'],
+  ['not_payable', orderStatus({ paymentStatus: 'declined', fulfilmentStatus: 'cancelled' }), 'El pedido fue cancelado'],
+])('S16i: a retry refused with %s shows the reloaded state', async (reason, reloaded, heading) => {
+  known();
+  const { backend } = fakeBackend();
+  backend.loadOrder.mockResolvedValue(orderStatus({ paymentStatus: 'declined' }));
+  backend.retryPayment.mockRejectedValue(new CheckoutError(reason));
+  open(ORDER_PATH, backend);
+  const button = await screen.findByRole('button', { name: 'Intentar pagar de nuevo' });
+  backend.loadOrder.mockResolvedValue(reloaded);
+  await userEvent.click(button);
+  await screen.findByRole('heading', { name: heading });
+  expect(screen.queryByText(/No pudimos abrir el pago/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Intentar pagar de nuevo' })).toBeNull();
+});

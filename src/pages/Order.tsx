@@ -5,6 +5,7 @@ import { PriceRows } from '../components/PriceSummary';
 import { CheckoutError, type OrderStatus } from '../lib/backend';
 import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
+import { knownOrder, rememberOrder } from '../lib/session';
 import { isWompiCheckout } from '../lib/wompi';
 import { useShop } from '../state/shop';
 import { ComingSoon } from './Messages';
@@ -12,36 +13,23 @@ import { ComingSoon } from './Messages';
 /** Loads of a pending order, five seconds apart, before waiting for the shopper to ask. */
 const MAX_CHECKS = 10;
 const CHECK_EVERY_MS = 5000;
-const STORED = 'laurita.order';
-
-function storedEmail(code: string): string | null {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(STORED) ?? 'null');
-    return value?.code === code && typeof value.email === 'string' ? value.email : null;
-  } catch {
-    return null;
-  }
-}
-
-function remember(code: string, email: string) {
-  try {
-    sessionStorage.setItem(STORED, JSON.stringify({ code, email }));
-  } catch {
-    // Without storage the email is asked again next time.
-  }
-}
-
 type Lookup =
   | { kind: 'ask' | 'loading' | 'not_found' | 'error' }
-  | { kind: 'ready'; order: OrderStatus };
+  /** `stale`: the latest check failed, so this is the order as last seen. */
+  | { kind: 'ready'; order: OrderStatus; stale?: boolean };
 
-const waiting = (o: OrderStatus) => o.paymentStatus === 'pending' && !o.expired;
+const unpaid = (o: OrderStatus) => o.paymentStatus === 'pending' || o.paymentStatus === 'declined';
+const cancelled = (o: OrderStatus) => unpaid(o) && o.fulfilmentStatus === 'cancelled';
+const payable = (o: OrderStatus) => unpaid(o) && !o.expired && !cancelled(o);
+const waiting = (o: OrderStatus) => o.paymentStatus === 'pending' && payable(o);
 
 function outcome(order: OrderStatus): { title: string; text: string } {
   if (order.paymentStatus === 'paid')
     return { title: 'Pago aprobado', text: 'Recibimos tu pago. Te avisaremos cuando enviemos tu pedido.' };
   if (order.paymentStatus === 'voided')
     return { title: 'El pago fue anulado', text: 'Escríbenos por WhatsApp y revisamos tu pedido.' };
+  if (cancelled(order))
+    return { title: 'El pedido fue cancelado', text: 'Ya no se puede pagar. Si tienes dudas, escríbenos por WhatsApp.' };
   if (order.expired)
     return {
       title: 'El pedido venció',
@@ -62,7 +50,10 @@ function outcome(order: OrderStatus): { title: string; text: string } {
 export function Order() {
   const { code = '' } = useParams();
   const { backend } = useShop();
-  const [email, setEmail] = useState<string | null>(() => storedEmail(code));
+  const [email, setEmail] = useState<string | null>(() => {
+    const known = knownOrder();
+    return known?.code === code ? known.email : null;
+  });
   const [lookup, setLookup] = useState<Lookup>({ kind: email ? 'loading' : 'ask' });
   const [reload, setReload] = useState(0);
   const [checks, setChecks] = useState(0);
@@ -78,10 +69,11 @@ export function Order() {
       (order) => {
         if (!live) return;
         if (!order) return setLookup({ kind: 'not_found' });
-        remember(code, email);
+        rememberOrder(code, email, !payable(order));
         setLookup({ kind: 'ready', order });
       },
-      () => live && setLookup({ kind: 'error' }),
+      // A failed check keeps the order on screen. The new object schedules the next one.
+      () => live && setLookup((last) => (last.kind === 'ready' ? { ...last, stale: true } : { kind: 'error' })),
     );
     return () => {
       live = false;
@@ -121,8 +113,9 @@ export function Order() {
       leaveTo(result.checkoutUrl);
     } catch (error) {
       const reason = error instanceof CheckoutError ? error.reason : 'server_error';
+      // These mean the order changed: showing it again says more than an error.
       if (['already_paid', 'order_expired', 'not_payable'].includes(reason)) setReload((n) => n + 1);
-      setRetryError('No pudimos abrir el pago. Intenta de nuevo en un momento.');
+      else setRetryError('No pudimos abrir el pago. Intenta de nuevo en un momento.');
     } finally {
       busy.current = false;
       setRetrying(false);
@@ -163,7 +156,7 @@ export function Order() {
   const { order } = lookup;
   const { title, text } = outcome(order);
   const pendingDone = waiting(order) && !polling;
-  const canRetry = (order.paymentStatus === 'declined' && !order.expired) || pendingDone;
+  const canRetry = (order.paymentStatus === 'declined' && payable(order)) || pendingDone;
 
   return (
     <div className="wrap page">
@@ -172,6 +165,9 @@ export function Order() {
           <h1>{title}</h1>
           <p>{text}</p>
           <p className="note">Pedido {order.code}. Guarda este código y tu correo para consultarlo.</p>
+          {lookup.stale && !polling && (
+            <p className="note" role="status">No pudimos actualizar el estado; este es el último que consultamos.</p>
+          )}
           {pendingDone && (
             <>
               <p className="note">Si ya pagaste, no pagues de nuevo: la confirmación puede tardar unos minutos.</p>
@@ -184,7 +180,7 @@ export function Order() {
             </button>
           )}
           {retryError && <p className="error" role="alert">{retryError}</p>}
-          {(order.paymentStatus === 'voided' || order.expired) && (
+          {(order.paymentStatus === 'voided' || order.expired || cancelled(order)) && (
             <a className="btn alt" href={whatsappUrl(`Hola, tengo una pregunta sobre mi pedido ${order.code}.`)} target="_blank" rel="noreferrer">
               Escribir por WhatsApp
             </a>

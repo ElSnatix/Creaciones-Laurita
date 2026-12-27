@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useNavigate } from 'react-router';
 import { DEPARTMENTS, buyerErrors, cleanBuyer, type Buyer, type BuyerErrors } from '../../supabase/functions/_shared/checkout.ts';
 import { CatalogState } from '../components/CatalogState';
+import { OpenOrder } from '../components/OpenOrder';
 import { PriceRows } from '../components/PriceSummary';
 import { availableOf, type BagLine } from '../lib/bag';
 import { CheckoutError, type Checkout as Placed, type ShortLine } from '../lib/backend';
@@ -9,6 +10,7 @@ import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
 import { isWompiCheckout } from '../lib/wompi';
 import { priceLines } from '../lib/pricing';
+import { clearCheckout, rememberOrder, saveCheckout, savedCheckout, type Submission } from '../lib/session';
 import { useShop } from '../state/shop';
 import { ComingSoon } from './Messages';
 
@@ -27,6 +29,13 @@ function newKey(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+/** The stored submission value belongs to an order that can no longer be paid from here. */
+const STALE: Record<string, string> = {
+  order_expired: 'Tu pedido anterior venció y liberamos los productos.',
+  already_paid: 'Tu pedido anterior ya está pagado.',
+  not_payable: 'Tu pedido anterior ya no se puede pagar.',
+};
 
 const lineName = (name: string, size: number) => `${name}, talla ${size}`;
 
@@ -51,6 +60,12 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string): Re
       return <p>Revisa tus datos y los productos e intenta de nuevo.</p>;
     case 'nothing_to_pay':
       return <p>Este pedido no tiene un valor a pagar en línea. Escríbenos por WhatsApp y te ayudamos.</p>;
+    case 'too_many_open_orders':
+      return <p>Ya tienes 3 pedidos sin pagar. Paga uno de ellos o espera a que venza para hacer otro.</p>;
+    case 'order_expired':
+    case 'already_paid':
+    case 'not_payable':
+      return <p>{STALE[failure.reason]} Si quieres comprar de nuevo, presiona otra vez «Pagar con Wompi».</p>;
     case 'wompi_link':
       return <p>No pudimos abrir el pago. Escríbenos por WhatsApp y te ayudamos.</p>;
     default:
@@ -63,14 +78,14 @@ export function Checkout() {
   const navigate = useNavigate();
   const [shipping, setShipping] = useState<Shipping>({ status: 'loading' });
   const [shippingAttempt, setShippingAttempt] = useState(0);
-  const [buyer, setBuyer] = useState<Buyer>(EMPTY_BUYER);
+  const [saved] = useState(() => savedCheckout(EMPTY_BUYER));
+  const [buyer, setBuyer] = useState<Buyer>(saved.buyer);
   const [errors, setErrors] = useState<BuyerErrors | null>(null);
   const [failure, setFailure] = useState<CheckoutError | null>(null);
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState<(Placed & { changed: boolean }) | null>(null);
   const sending = useRef(false);
-  // The same submission keeps its value, so a retry never creates a second order.
-  const submission = useRef<{ fingerprint: string; key: string } | null>(null);
+  const submission = useRef<Submission | null>(saved.submission);
 
   useEffect(() => {
     if (!backend) return;
@@ -107,6 +122,7 @@ export function Checkout() {
             </>
           )}
           <a className="btn" href={placed.checkoutUrl}>Ir a pagar</a>
+          <OpenOrder />
         </div>
       </div>
     );
@@ -132,6 +148,7 @@ export function Checkout() {
           <h1>Tu bolso está vacío</h1>
           <p>Elige un producto y su talla para empezar.</p>
           <Link className="btn" to="/" viewTransition>Ver productos</Link>
+          <OpenOrder />
         </div>
       </div>
     );
@@ -159,6 +176,7 @@ export function Checkout() {
           <h1>Finalizar la compra</h1>
           <p>El envío todavía no está disponible en línea. Escríbenos por WhatsApp y te ayudamos con tu pedido.</p>
           <a className="btn" href={whatsappUrl(message)} target="_blank" rel="noreferrer">Pedir por WhatsApp</a>
+          <OpenOrder />
         </div>
       </div>
     );
@@ -171,6 +189,7 @@ export function Checkout() {
   const change = <K extends keyof Buyer>(key: K, value: Buyer[K]) => {
     const next = { ...buyer, [key]: value };
     setBuyer(next);
+    saveCheckout(next, submission.current);
     if (errors) setErrors(buyerErrors(next));
   };
 
@@ -188,6 +207,8 @@ export function Checkout() {
     const clean = cleanBuyer(buyer);
     const fingerprint = JSON.stringify([clean, lines]);
     if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: newKey() };
+    // Kept before sending: a reload while waiting must not lead to a second order.
+    saveCheckout(buyer, submission.current);
     sending.current = true;
     setBusy(true);
     try {
@@ -195,18 +216,18 @@ export function Checkout() {
       if (!isWompiCheckout(result.checkoutUrl)) throw new CheckoutError('wompi_link');
       // The order exists and holds the stock: what was bought leaves the bag.
       for (const l of buyable) changeQuantity(l.product, l.size, 0);
-      try {
-        sessionStorage.setItem('laurita.order', JSON.stringify({ code: result.code, email: clean.email }));
-      } catch {
-        // Without storage the order page asks for the email.
-      }
+      rememberOrder(result.code, clean.email);
+      clearCheckout();
       const changed = result.totalCop !== priced.total;
       setPlaced({ ...result, changed });
       await saveNow();
       if (!changed) leaveTo(result.checkoutUrl);
     } catch (error) {
       const refusal = error instanceof CheckoutError ? error : new CheckoutError('server_error');
-      if (refusal.reason === 'idempotency_conflict') submission.current = null;
+      if (refusal.reason === 'idempotency_conflict' || Object.hasOwn(STALE, refusal.reason)) {
+        submission.current = null;
+        saveCheckout(buyer, null);
+      }
       if (refusal.reason === 'shipping_not_configured') setShipping({ status: 'ready', cost: null });
       else setFailure(refusal);
     } finally {
@@ -231,6 +252,7 @@ export function Checkout() {
   return (
     <div className="wrap page">
       <h1>Finalizar la compra</h1>
+      <OpenOrder />
       <div className="checkout">
         <form className="account-form" onSubmit={submit} noValidate>
           {!!notices.length && (

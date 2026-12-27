@@ -500,3 +500,15 @@ test('a line with less stock than saved is shown capped and not rewritten', asyn
   expect(backend.saveBagLines).not.toHaveBeenCalled();
   expect(data.ana.bag[0].quantity).toBe(4);
 });
+
+test('signing out forgets the purchase data kept in the tab', async () => {
+  sessionStorage.setItem('laurita.checkout', JSON.stringify({ buyer: { name: 'Ana' }, submission: null }));
+  sessionStorage.setItem('laurita.order', JSON.stringify({ code: 'ABC', email: ANA.email }));
+  const { backend } = fakeBackend();
+  open('/cuenta', backend);
+  await signIn();
+  await press('Cerrar sesión');
+  await screen.findByLabelText('Contraseña');
+  expect(sessionStorage.getItem('laurita.checkout')).toBeNull();
+  expect(sessionStorage.getItem('laurita.order')).toBeNull();
+});

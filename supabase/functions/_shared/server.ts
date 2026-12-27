@@ -19,7 +19,9 @@ export function readConfig(env: Env): Config | null {
   const events = env.WOMPI_EVENTS_SECRET ?? '';
   const siteUrl = (env.SITE_URL ?? '').replace(/\/+$/, '');
   const environment = publicKey.startsWith('pub_prod_') ? 'prod' : publicKey.startsWith('pub_test_') ? 'test' : null;
-  if (!environment || !integrity || !events || !/^https?:\/\/[^\s?#]+$/.test(siteUrl)
+  // Real payments only return to an https address; the sandbox may use a local http one.
+  const site = environment === 'prod' ? /^https:\/\/[^\s?#]+$/ : /^https?:\/\/[^\s?#]+$/;
+  if (!environment || !integrity || !events || !site.test(siteUrl)
     || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
   const apiUrl = environment === 'prod' ? 'https://production.wompi.co/v1' : 'https://sandbox.wompi.co/v1';
   return { publicKey, integrity, events, siteUrl, apiUrl, environment };

@@ -27,6 +27,7 @@ const REFUSALS: Record<string, number> = {
   order_expired: 409,
   not_payable: 409,
   too_many_attempts: 429,
+  too_many_open_orders: 429,
 };
 
 const hasOnly = (value: Record<string, unknown>, keys: string[]) =>
@@ -88,6 +89,18 @@ async function checkoutUrl(config: Config, attempt: Attempt): Promise<string> {
   return `https://checkout.wompi.co/p/?${query}`;
 }
 
+/**
+ * Whether a bearer value claims to be a signed-in user's token (guests send the public key). Read
+ * without verification, only to decide what to log.
+ */
+function claimsUser(token: string): boolean {
+  try {
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role === 'authenticated';
+  } catch {
+    return false;
+  }
+}
+
 class Refusal extends Error {
   constructor(readonly error: RpcError) {
     super('refused');
@@ -143,6 +156,7 @@ export async function handleCreateOrder(request: Request, deps: CreateOrderDeps)
       const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
       // The user comes only from a verified token. Anyone else buys as a guest.
       const user = token ? await deps.userId(token).catch(() => null) : null;
+      if (!user && token && claimsUser(token)) deps.log('create-order: signed-in token check failed');
       const created = await call<{ code: string }>('create_order', {
         p_key: input.key,
         p_user: user,

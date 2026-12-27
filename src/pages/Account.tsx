@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { whatsappUrl } from '../lib/format';
+import { forgetPurchase } from '../lib/session';
 import { useShop } from '../state/shop';
 
 const MIN_PASSWORD = 6;
@@ -139,6 +140,7 @@ function SignedIn({ email, notice }: { email: string; notice: string }) {
     run(async () => {
       if (!unsaved && !(await saveNow())) return setUnsaved(true);
       await backend!.signOut();
+      forgetPurchase();
     }, 'No pudimos cerrar la sesión. Inténtalo de nuevo.');
 
   return (

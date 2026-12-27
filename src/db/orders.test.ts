@@ -315,7 +315,7 @@ test.each<[string, Record<string, unknown>]>([
 test('the database accepts every department the form offers', async () => {
   expect(DEPARTMENTS).toHaveLength(33);
   for (const [i, department] of DEPARTMENTS.entries())
-    await order(100 + i, [line('conjunto-denim', 8, 1)], { department }).then(() => db.exec('update product_sizes set stock = 5'));
+    await order(100 + i, [line('conjunto-denim', 8, 1)], { department, email: `d${i}@example.com`, phone: String(3000000100 + i) }).then(() => db.exec('update product_sizes set stock = 5'));
 });
 
 test('insufficient stock says what is left and takes nothing', async () => {
@@ -595,4 +595,51 @@ test('functions created later are not executable by client roles', async () => {
   ).rows[0];
   await db.exec('drop function public.zz_future()');
   expect(r).toEqual({ a: false, u: false });
+});
+
+test('S16a: a payment link never outlives the stock reservation', async () => {
+  const code = await order();
+  // Inside the last 30 minutes of the reservation.
+  await db.query(`update orders set reserved_until = now() + interval '10 minutes' where code = $1`, [code]);
+  const late = await attempt(code);
+  const reserved = new Date((await stored(code)).reserved_until as string).getTime();
+  expect(Date.parse(late.expires_at)).toBe(reserved);
+  expect(await one('select a.expires_at <= o.reserved_until as inside from payment_attempts a join orders o on o.id = a.order_id'))
+    .toEqual({ inside: true });
+});
+
+const SMALL = [line('vestido-globos', 8, 1)];
+
+test.each<[string, (n: number) => Record<string, string>]>([
+  ['email', (n) => ({ phone: `300000000${n}` })],
+  ['phone', (n) => ({ email: `p${n}@example.com` })],
+])('S16b: a fourth open order for the same %s is refused without touching stock', async (_, other) => {
+  for (const n of [1, 2, 3]) await order(n, SMALL, other(n));
+  await rejects(() => order(4, SMALL, other(4)), /^too_many_open_orders$/);
+  // A replay is not a new order.
+  expect(await order(3, SMALL, other(3))).toMatch(/^[0-9A-F]{16}$/);
+  expect(await stock()).toBe(2);
+  // Other contacts still buy.
+  await order(5, SMALL, { email: 'otra@example.com', phone: '3009999999' });
+});
+
+test('S16b: paid, expired and released orders are not open', async () => {
+  const [a, b] = [await order(1, SMALL), await order(2, SMALL)];
+  await order(3, SMALL);
+  await apply('t1', 'APPROVED', await attempt(a));
+  await order(4, SMALL);
+  await rejects(() => order(5, SMALL), 'too_many_open_orders');
+  await expire(b);
+  await order(5, SMALL);
+  expect(await stored(b)).toMatchObject({ stock_state: 'released' });
+});
+
+test('S16b: submissions for one email or phone wait for each other', async () => {
+  // PGlite has one connection, so what can be observed is the locks a submission holds until it commits.
+  const locks = await db.transaction(async (tx) => {
+    await tx.query('select public.create_order($1, null, $2, $3)', [KEY(1), JSON.stringify(BUYER), JSON.stringify(SMALL)]);
+    return (await tx.query(`select 1 from pg_locks where locktype = 'advisory'`)).rows.length;
+  });
+  // The idempotency value, the email and the phone.
+  expect(locks).toBe(3);
 });

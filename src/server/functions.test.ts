@@ -192,6 +192,7 @@ test.each([
   ['order_expired', 409],
   ['not_payable', 409],
   ['too_many_attempts', 429],
+  ['too_many_open_orders', 429],
   ['order_not_found', 404],
   ['invalid_buyer', 400],
   ['invalid_lines', 400],
@@ -378,3 +379,35 @@ test('both functions work against the real database functions', async () => {
   ]);
   await db.close();
 }, 60_000);
+
+test('S16c: the production environment needs an https site address', async () => {
+  const prod = { ...ENV, WOMPI_PUBLIC_KEY: 'pub_prod_abc' };
+  const status = async (env: typeof ENV) => (await handleCreateOrder(post(ORDER), createDeps(env))).status;
+  expect(await status({ ...prod, SITE_URL: 'http://tienda.example' })).toBe(500);
+  expect(await status(prod)).toBe(200);
+  // The sandbox may run against a local site.
+  expect(await status({ ...ENV, SITE_URL: 'http://localhost:5173' })).toBe(200);
+  await rejected(await signed({ environment: 'prod' }), 500, eventDeps(undefined, { ...prod, SITE_URL: 'http://tienda.example' }));
+});
+
+const jwt = (role: string) => `head.${btoa(JSON.stringify({ role, email: BUYER.email }))}.sign`;
+
+test.each<[string, () => Promise<string | null>]>([
+  ['is refused', async () => null],
+  ['fails', async () => Promise.reject(new Error(BUYER.email))],
+])('S16d: a signed-in user token whose check %s is logged without personal data', async (_, check) => {
+  const deps = createDeps();
+  deps.userId.mockImplementation(check);
+  const token = jwt('authenticated');
+  expect((await handleCreateOrder(post(ORDER, { authorization: `Bearer ${token}` }), deps)).status).toBe(200);
+  expect(deps.rpc.mock.calls[0][1].p_user).toBeNull();
+  expect(deps.log.mock.calls).toEqual([['create-order: signed-in token check failed']]);
+});
+
+test('S16d: guests, who send the public key, are not logged', async () => {
+  for (const token of [jwt('anon'), 'sb_publishable_abc', 'a.b.c']) {
+    const deps = createDeps();
+    expect((await handleCreateOrder(post(ORDER, { authorization: `Bearer ${token}` }), deps)).status).toBe(200);
+    expect(deps.log).not.toHaveBeenCalled();
+  }
+});
