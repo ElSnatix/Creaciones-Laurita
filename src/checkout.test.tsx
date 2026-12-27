@@ -8,7 +8,7 @@ import { CheckoutError, type Backend } from './lib/backend';
 import { SAMPLE_PRODUCTS, type Product } from './lib/catalog';
 import { leaveTo } from './lib/navigate';
 import { ShopProvider } from './state/shop';
-import { ANA, CHECKOUT, deferred, fakeBackend, orderStatus } from './test/fakeBackend';
+import { ANA, BEA, CHECKOUT, deferred, fakeBackend, orderStatus } from './test/fakeBackend';
 
 const BALACA: Product = {
   id: 'balaca-rosa', name: 'Balaca Rosa', category: 'Accesorios', audience: 'Niña', color: 'Rosado', price: 25000,
@@ -719,4 +719,156 @@ test('S16n: the too-many-orders message offers WhatsApp', async () => {
   await press(PAY);
   const link = within(await screen.findByRole('alert')).getByRole('link', { name: 'escríbenos por WhatsApp' });
   expect(link.getAttribute('href')).toContain('wa.me');
+});
+
+const stored = () => sessionStorage.getItem('laurita.checkout') ?? '';
+const nameValue = async () => ((await screen.findByLabelText('Nombre completo')) as HTMLInputElement).value;
+/** Ana signed in, with a filled form and an order remembered in the tab. */
+async function signedInWithData() {
+  const fake = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 1)] } }, ANA);
+  known();
+  open('/comprar', fake.backend);
+  await waitFor(() => expect(field('Correo').value).toBe(ANA.email));
+  await fill();
+  return fake;
+}
+
+test('S16k: after a lost session, another user finds no purchase data; the same user keeps it', async () => {
+  const { emit } = await signedInWithData();
+  act(() => emit({ user: null, recovery: false }));
+  act(() => emit({ user: ANA, recovery: false }));
+  expect(await nameValue()).toBe('Ana Pérez');
+  act(() => emit({ user: null, recovery: false }));
+  cleanup();
+  const again = fakeBackend({ bea: { favorites: [], bag: [line('vestido-globos', 8, 1)] } });
+  open('/comprar', again.backend);
+  act(() => again.emit({ user: BEA, recovery: false }));
+  await waitFor(() => expect(field('Correo').value).toBe(BEA.email));
+  expect(field('Nombre completo').value).toBe('');
+  expect(sessionStorage.length).toBe(0);
+});
+
+test('S16k: a reload after a sign-out made elsewhere shows no purchase data', async () => {
+  await signedInWithData();
+  cleanup();
+  onDevice(line('vestido-globos', 8, 1));
+  // What the tab where Ana signed out, and someone who came and went after her, left behind.
+  localStorage.removeItem('laurita.account');
+  localStorage.setItem('laurita.signed-out', JSON.stringify('bea'));
+  localStorage.setItem('laurita.sign-outs', '2');
+  open('/comprar', fakeBackend().backend);
+  expect(await nameValue()).toBe('');
+  expect(sessionStorage.length).toBe(0);
+  expect(orderLink()).toBeNull();
+});
+
+test('S16k: nothing kept in the tab is shown before the session is known', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  purchaseData();
+  const { backend } = fakeBackend();
+  backend.subscribeAuth = () => () => {};
+  open('/comprar', backend);
+  await act(async () => {});
+  expect(screen.queryByDisplayValue('Ana Pérez')).toBeNull();
+  expect(orderLink()).toBeNull();
+  await go('/bolso');
+  expect(orderLink()).toBeNull();
+  await go(ORDER_PATH);
+  expect(backend.loadOrder).not.toHaveBeenCalled();
+});
+
+test('S16k: data typed as a guest survives signing in', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend, emit } = fakeBackend();
+  open('/comprar', backend);
+  await fill();
+  act(() => emit({ user: ANA, recovery: false }));
+  expect(await nameValue()).toBe('Ana Pérez');
+  expect(stored()).toContain('Ana Pérez');
+});
+
+test.each<[string, (request: ReturnType<typeof deferred<typeof CHECKOUT>>) => void]>([
+  ['succeeds', (request) => request.resolve(CHECKOUT)],
+  ['is lost', (request) => request.reject(new CheckoutError('server_error'))],
+  ['is refused', (request) => request.reject(new CheckoutError('insufficient_stock'))],
+])('S16k: a request in flight that %s after a sign-out writes nothing and goes nowhere', async (_, answer) => {
+  const { backend, emit } = await signedInWithData();
+  const pending = deferred<typeof CHECKOUT>();
+  backend.createOrder.mockReturnValue(pending.promise);
+  await press(PAY);
+  act(() => emit({ user: null, recovery: false, signedOut: true }));
+  await act(async () => answer(pending));
+  expect(sessionStorage.length).toBe(0);
+  expect(leaveTo).not.toHaveBeenCalled();
+});
+
+test('S16k: leaving for the policy page while the order is being created keeps it recoverable', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  const pending = deferred<typeof CHECKOUT>();
+  backend.createOrder.mockReturnValue(pending.promise);
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  await go('/privacidad');
+  await act(async () => pending.resolve(CHECKOUT));
+  await go('/bolso');
+  expect(orderLink()!.getAttribute('href')).toBe(ORDER_PATH);
+});
+
+const soldOut = () => new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 0 }]);
+const CONTINUE = /Vamos a continuar con el pedido que ya enviaste/;
+
+test('S16j: a refused edited submission keeps the unanswered one, and undoing the edit resends it', async () => {
+  const backend = await lostThenReload(2, 0);
+  backend.createOrder.mockRejectedValueOnce(soldOut());
+  await screen.findByLabelText('Nombre completo');
+  screen.getByText(CONTINUE);
+  await userEvent.type(field('Ciudad'), 'x');
+  expect(screen.queryByText(CONTINUE)).toBeNull();
+  screen.getByText('Vestido Globos, talla 8: está agotada.');
+  await press(PAY);
+  await screen.findByRole('alert');
+  expect(keys(backend)[1]).not.toBe(keys(backend)[0]);
+  expect(stored()).toContain(keys(backend)[0]);
+  expect(stored()).not.toContain(keys(backend)[1]);
+  await userEvent.type(field('Ciudad'), '{Backspace}');
+  screen.getByText(CONTINUE);
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(sent(backend)[2]).toEqual(sent(backend)[0]);
+});
+
+test.each([
+  ['order_expired', 'Tu pedido anterior venció'],
+  ['already_paid', 'Tu pedido anterior ya está pagado'],
+])('S16j: a resend refused as %s with nothing left does not ask to press a missing button', async (reason, text) => {
+  const backend = await lostThenReload(2, 0);
+  backend.createOrder.mockRejectedValueOnce(new CheckoutError(reason));
+  await screen.findByLabelText('Nombre completo');
+  await press(PAY);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain(text);
+  expect(alert.textContent).not.toContain(PAY);
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
+  screen.getByRole('link', { name: 'Volver al bolso' });
+});
+
+test('S16j: a sold-out line outside the held submission is still announced', async () => {
+  onDevice(line('vestido-globos', 8, 2), line('vestido-globos', 10, 1));
+  const { backend } = fakeBackend();
+  const stock = (eight: number) => [{ ...SAMPLE_PRODUCTS[3], stock: { 8: eight, 10: 0 } }];
+  backend.loadProducts.mockResolvedValue(stock(2));
+  backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  await screen.findByRole('alert');
+  cleanup();
+  backend.loadProducts.mockResolvedValue(stock(0));
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  screen.getByText(CONTINUE);
+  screen.getByText('Vestido Globos, talla 10: está agotada y no se incluye.');
+  expect(screen.queryByText(/talla 8: está agotada/)).toBeNull();
 });

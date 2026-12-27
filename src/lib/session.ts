@@ -15,6 +15,11 @@ const CHECKOUT = 'laurita.checkout';
  * shopper's own reservation may be what lowered it.
  */
 export type Submission = { key: string; bag: string; buyer: string; lines: BagLine[] };
+/** The signed-in user data was written under, and how many sign-outs the device had seen. */
+type Owner = { user: string; signOuts: number };
+let signedIn: Owner | undefined;
+let forgotten = 0;
+
 /** `done` marks an order that no longer waits for a payment. */
 export type KnownOrder = { code: string; email: string; done?: boolean };
 
@@ -29,7 +34,11 @@ function read(key: string): unknown {
 function write(key: string, value: unknown) {
   try {
     if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, JSON.stringify(value));
+    else {
+      // What a signed-in user wrote stays theirs, also while their session is unavailable.
+      const by = signedIn ?? (read(key) as { by?: Owner } | null)?.by;
+      sessionStorage.setItem(key, JSON.stringify(by ? { ...(value as object), by } : value));
+    }
   } catch {
     // Without storage the data is asked again.
   }
@@ -45,28 +54,52 @@ export function knownOrder(): KnownOrder | null {
 export const rememberOrder = (code: string, email: string, done = false) =>
   write(ORDER, done ? { code, email, done } : { code, email });
 
+function parseSubmission(value: unknown): Submission[] {
+  const { key, bag, buyer, lines: stored } = (value ?? {}) as Partial<Submission>;
+  const lines = parseBag(stored);
+  return typeof key === 'string' && typeof bag === 'string' && typeof buyer === 'string' && lines.length
+    ? [{ key, bag, buyer, lines }]
+    : [];
+}
+
 /** The unfinished checkout form over `empty`, ignoring anything malformed. */
-export function savedCheckout(empty: Buyer): { buyer: Buyer; submission: Submission | null } {
-  const value = read(CHECKOUT) as { buyer?: Record<string, unknown>; submission?: Partial<Submission> } | null;
+export function savedCheckout(empty: Buyer): { buyer: Buyer; submissions: Submission[] } {
+  const value = read(CHECKOUT) as { buyer?: Record<string, unknown>; submissions?: unknown } | null;
   const buyer = Object.fromEntries(
     Object.entries(empty).map(([field, initial]) => {
       const stored = value?.buyer?.[field];
       return [field, typeof stored === typeof initial ? stored : initial];
     }),
   ) as Buyer;
-  const { key, bag, buyer: sentBuyer, lines: stored } = value?.submission ?? {};
-  const lines = parseBag(stored);
-  const submission =
-    typeof key === 'string' && typeof bag === 'string' && typeof sentBuyer === 'string' && lines.length
-      ? { key, bag, buyer: sentBuyer, lines }
-      : null;
-  return { buyer, submission };
+  const submissions = Array.isArray(value?.submissions) ? value.submissions.flatMap(parseSubmission) : [];
+  return { buyer, submissions };
 }
 
-export const saveCheckout = (buyer: Buyer, submission: Submission | null) => write(CHECKOUT, { buyer, submission });
+/** `submissions` are the unanswered ones, oldest first. */
+export const saveCheckout = (buyer: Buyer, submissions: Submission[]) => write(CHECKOUT, { buyer, submissions });
 export const clearCheckout = () => write(CHECKOUT, null);
 /** On sign-out: the next person on this device must not see the buyer's data or order. */
 export function forgetPurchase() {
+  forgotten += 1;
   clearCheckout();
   write(ORDER, null);
+}
+
+/** Changes on every forgetPurchase: work started before it must no longer write or redirect. */
+export const purchaseGeneration = () => forgotten;
+
+/**
+ * Called with every auth state. Drops data written by someone signed in when a different user
+ * arrives, or when there is no session and the device has seen a sign-out since. Guest data has no
+ * owner and becomes the property of whoever signs in. True when data was dropped.
+ */
+export function claimPurchase(userId: string | undefined, signOuts: number): boolean {
+  signedIn = userId ? { user: userId, signOuts } : undefined;
+  const kept = [ORDER, CHECKOUT].map((key) => ({ key, value: read(key) as { by?: Owner } | null }));
+  if (kept.some(({ value }) => value?.by && (userId ? value.by.user !== userId : value.by.signOuts !== signOuts))) {
+    forgetPurchase();
+    return true;
+  }
+  if (signedIn) for (const { key, value } of kept) if (value) write(key, value);
+  return false;
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseBag } from '../lib/bag';
 import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
-import { forgetPurchase } from '../lib/session';
+import { claimPurchase, forgetPurchase } from '../lib/session';
 import { EMPTY, apply, diff, mergeWithEdits, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
 
 /**
@@ -163,7 +163,12 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
     if (!backend) return;
     return backend.subscribeAuth(({ user, recovery, signedOut }) => {
       const own = owner.current;
-      if (signedOut) forget();
+      // Counted on the device, so a tab that missed a sign-out can still tell there was one.
+      const signOuts = Number(readStored('laurita.sign-outs') ?? 0) + (signedOut ? 1 : 0);
+      if (signedOut) {
+        store('laurita.sign-outs', signOuts);
+        forget();
+      }
       if (own && own.owner === user?.id && own.parked) {
         // The owner is back: their unsaved data returns, plus what was picked meanwhile.
         commit(merge(current.current, own.parked));
@@ -191,6 +196,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
         sessions.current += 1;
         setSyncError(null);
       }
+      if (claimPurchase(user?.id, signOuts)) setPurchase((n) => n + 1);
       setAuth({ user, recovery, known: true, session: sessions.current });
     });
   }, [backend]);

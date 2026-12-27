@@ -10,7 +10,9 @@ import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
 import { isWompiCheckout } from '../lib/wompi';
 import { priceLines } from '../lib/pricing';
-import { clearCheckout, rememberOrder, saveCheckout, savedCheckout, type Submission } from '../lib/session';
+import {
+  clearCheckout, purchaseGeneration, rememberOrder, saveCheckout, savedCheckout, type Submission,
+} from '../lib/session';
 import { useShop } from '../state/shop';
 import { ComingSoon } from './Messages';
 
@@ -49,7 +51,8 @@ const bagKeyOf = (bag: BagLine[]) =>
 
 const lineName = (name: string, size: number) => `${name}, talla ${size}`;
 
-function failureText(failure: CheckoutError, name: (l: ShortLine) => string): ReactNode {
+/** `canPay` is false where the pay button is not on screen. */
+function failureText(failure: CheckoutError, name: (l: ShortLine) => string, canPay = true): ReactNode {
   switch (failure.reason) {
     case 'insufficient_stock':
       return (
@@ -82,7 +85,12 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string): Re
     case 'order_expired':
     case 'already_paid':
     case 'not_payable':
-      return <p>{STALE[failure.reason]} Si quieres comprar de nuevo, presiona otra vez «Pagar con Wompi».</p>;
+      return (
+        <p>
+          {STALE[failure.reason]} Si quieres comprar de nuevo,{' '}
+          {canPay ? 'presiona otra vez «Pagar con Wompi».' : 'revisa tu bolso.'}
+        </p>
+      );
     case 'wompi_link':
       return <p>No pudimos abrir el pago. Escríbenos por WhatsApp y te ayudamos.</p>;
     default:
@@ -92,7 +100,10 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string): Re
 
 export function Checkout() {
   // A sign-out, here or in another tab, starts the form over without the earlier buyer's data.
-  return <CheckoutForm key={useShop().purchase} />;
+  const { purchase, authKnown } = useShop();
+  // Until the session is known, the data kept in the tab may be someone else's.
+  if (!authKnown) return <div className="wrap page"><div className="empty" role="status"><p>Cargando…</p></div></div>;
+  return <CheckoutForm key={purchase} />;
 }
 
 function CheckoutForm() {
@@ -107,7 +118,8 @@ function CheckoutForm() {
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState<(Placed & { changed: boolean }) | null>(null);
   const sending = useRef(false);
-  const submission = useRef<Submission | null>(saved.submission);
+  // Submissions the server has not answered for, oldest first.
+  const submissions = useRef<Submission[]>(saved.submissions);
 
   useEffect(() => {
     if (!backend) return;
@@ -155,10 +167,11 @@ function CheckoutForm() {
   });
   const buyable = known.filter((l) => l.quantity > 0);
   const bagKey = bagKeyOf(bag);
-  const pending = submission.current?.bag === bagKey ? submission.current : null;
-  const resend = pending?.buyer === JSON.stringify(cleanBuyer(buyer)) ? pending : null;
+  const unanswered = submissions.current.filter((s) => s.bag === bagKey);
+  const buyerKey = JSON.stringify(cleanBuyer(buyer));
+  const resend = unanswered.find((s) => s.buyer === buyerKey) ?? null;
   // What a pending submission holds stays on screen even if nothing seems to be left.
-  const held = resend ?? (buyable.length ? null : pending);
+  const held = resend ?? (buyable.length ? null : (unanswered.at(-1) ?? null));
   const items = held
     ? held.lines.flatMap((line) => {
         const product = products.find((p) => p.id === line.productId);
@@ -180,7 +193,7 @@ function CheckoutForm() {
       <div className="wrap page">
         <h1>Finalizar la compra</h1>
         <div className="empty">
-          <div className="error" role="alert">{failureText(failure, nameOf)}</div>
+          <div className="error" role="alert">{failureText(failure, nameOf, false)}</div>
           <Link className="btn" to="/bolso" viewTransition>Volver al bolso</Link>
           <OpenOrder />
         </div>
@@ -233,7 +246,7 @@ function CheckoutForm() {
   const change = <K extends keyof Buyer>(key: K, value: Buyer[K]) => {
     const next = { ...buyer, [key]: value };
     setBuyer(next);
-    saveCheckout(next, submission.current);
+    saveCheckout(next, submissions.current);
     if (errors) setErrors(buyerErrors(next));
   };
 
@@ -252,31 +265,37 @@ function CheckoutForm() {
     const sent: Submission = resend ?? {
       key: newKey(),
       bag: bagKey,
-      buyer: JSON.stringify(clean),
+      buyer: buyerKey,
       lines: items.map(({ productId, size, quantity }) => ({ productId, size, quantity })),
     };
-    submission.current = sent;
+    const without = () => submissions.current.filter((s) => s.key !== sent.key);
+    submissions.current = [...without(), sent];
     // Kept before sending: a reload while waiting must not lead to a second order.
-    saveCheckout(buyer, sent);
+    saveCheckout(buyer, submissions.current);
+    // After a sign-out this form is discarded: whatever comes back is neither kept nor followed.
+    const generation = purchaseGeneration();
+    const discarded = () => generation !== purchaseGeneration();
     sending.current = true;
     setBusy(true);
     try {
       const result = await backend!.createOrder({ idempotencyKey: sent.key, buyer: clean, lines: sent.lines });
+      if (discarded()) return;
       if (!isWompiCheckout(result.checkoutUrl)) throw new CheckoutError('wompi_link');
       // The order exists and holds the stock: what was bought leaves the bag.
       for (const l of items) changeQuantity(l.product, l.size, 0);
-      submission.current = null;
+      submissions.current = [];
       rememberOrder(result.code, clean.email);
       clearCheckout();
       const changed = result.totalCop !== priced.total;
       setPlaced({ ...result, changed });
       await saveNow();
-      if (!changed) leaveTo(result.checkoutUrl);
+      if (!changed && !discarded()) leaveTo(result.checkoutUrl);
     } catch (error) {
+      if (discarded()) return;
       const refusal = error instanceof CheckoutError ? error : new CheckoutError('server_error');
       if (refusal.reason === 'idempotency_conflict' || Object.hasOwn(STALE, refusal.reason) || NO_ORDER.includes(refusal.reason)) {
-        submission.current = null;
-        saveCheckout(buyer, null);
+        submissions.current = without();
+        saveCheckout(buyer, submissions.current);
       }
       if (refusal.reason === 'shipping_not_configured') setShipping({ status: 'ready', cost: null });
       else setFailure(refusal);
@@ -298,7 +317,11 @@ function CheckoutForm() {
     </div>
   );
   const short = known.filter((l) => l.quantity < l.requested);
-  const notices = held ? [] : short;
+  const includes = (lines: BagLine[], l: BagLine) => lines.some((x) => x.productId === l.productId && x.size === l.size);
+  // A resend keeps its own units, so only the lines outside it are announced.
+  const notices = resend ? short.filter((l) => !includes(resend.lines, l)) : short;
+
+  const included = (l: BagLine) => includes(items, l);
 
   return (
     <div className="wrap page">
@@ -306,14 +329,14 @@ function CheckoutForm() {
       <OpenOrder />
       <div className="checkout">
         <form className="account-form" onSubmit={submit} noValidate>
-          {held && !!short.length && (
+          {resend && short.some((l) => includes(resend.lines, l)) && (
             <p className="note">Vamos a continuar con el pedido que ya enviaste, con las mismas unidades.</p>
           )}
           {!!notices.length && (
             <ul className="notice-list">
               {notices.map((l) => (
                 <li key={`${l.productId}-${l.size}`}>
-                  {lineName(l.product.name, l.size)}: {l.quantity ? `quedan ${l.quantity} y tenías ${l.requested}.` : 'está agotada y no se incluye.'}
+                  {lineName(l.product.name, l.size)}: {l.quantity ? `quedan ${l.quantity} y tenías ${l.requested}.` : included(l) ? 'está agotada.' : 'está agotada y no se incluye.'}
                 </li>
               ))}
             </ul>

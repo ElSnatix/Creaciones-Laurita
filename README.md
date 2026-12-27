@@ -49,7 +49,8 @@ in 30 minutes, or when the reservation ends if that is sooner. One email or phon
 add a challenge or a per-client limit before launch.
 
 The browser tab keeps the unfinished checkout form (in `sessionStorage`, cleared when the order is
-created, and in every open tab on sign-out) and links back to its unpaid order from the bag and the
+created, in every open tab on sign-out, and
+when a different account signs in) and links back to its unpaid order from the bag and the
 checkout. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
 recorded: a payment counts only when Wompi's signed event arrives and the transaction read back
 from the Wompi API matches the order's amount and currency.

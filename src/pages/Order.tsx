@@ -49,7 +49,10 @@ function outcome(order: OrderStatus): { title: string; text: string } {
  */
 export function Order() {
   // A sign-out drops the earlier buyer's order, and stops checking it.
-  return <OrderView key={useShop().purchase} />;
+  const { purchase, authKnown } = useShop();
+  // Until the session is known, the order kept in the tab may be someone else's.
+  if (!authKnown) return <div className="wrap page"><div className="empty" role="status"><p>Cargando…</p></div></div>;
+  return <OrderView key={purchase} />;
 }
 
 function OrderView() {
