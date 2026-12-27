@@ -11,12 +11,19 @@ test('the rule is three dresses, ten thousand pesos less each', () => {
   expect([DRESS_DISCOUNT_FROM, DRESS_DISCOUNT_COP]).toEqual([3, 10000]);
 });
 
-test('two dresses and any number of accessories or sets pay full price', () => {
+test('two dresses and any number of accessories pay full price', () => {
   const priced = priceLines([{ product: dress, quantity: 1 }, { product: other, quantity: 1 },
-    { product: accessory, quantity: 6 }, { product: set, quantity: 2 }], 20000);
-  expect(priced).toMatchObject({ dressUnits: 2, discount: 0, subtotal: 79900 + 89900 + 6 * 25000 + 2 * 84900 });
+    { product: accessory, quantity: 6 }], 20000);
+  expect(priced).toMatchObject({ dressUnits: 2, discount: 0, subtotal: 79900 + 89900 + 6 * 25000 });
   expect(priced.total).toBe(priced.subtotal + 20000);
-  expect(priced.lines.map((l) => l.unitPrice)).toEqual([79900, 89900, 25000, 84900]);
+  expect(priced.lines.map((l) => l.unitPrice)).toEqual([79900, 89900, 25000]);
+});
+
+test('sets count as dresses and get the discount too', () => {
+  const priced = priceLines([{ product: dress, quantity: 1 }, { product: other, quantity: 1 },
+    { product: set, quantity: 1 }, { product: accessory, quantity: 1 }], 20000);
+  expect(priced).toMatchObject({ dressUnits: 3, discount: 30000, subtotal: 79900 + 89900 + 84900 + 25000 });
+  expect(priced.lines.map((l) => l.unitPrice)).toEqual([69900, 79900, 74900, 25000]);
 });
 
 test('three dress units across models get the discount; accessories and shipping do not', () => {

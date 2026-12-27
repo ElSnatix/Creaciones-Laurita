@@ -269,7 +269,7 @@ test('three dresses get 10.000 off each in the checkout summary; accessories and
   const summary = screen.getByRole('region', { name: 'Resumen' });
   const text = summary.textContent!;
   expect(text).toContain(`Productos$ ${(2 * 79900 + 89900 + 50000).toLocaleString('es-CO')}`);
-  expect(text).toContain('Descuento por 3 vestidos o más−$ 30.000');
+  expect(text).toContain('Descuento por 3 vestidos o conjuntos−$ 30.000');
   expect(text).toContain('Envío$ 20.000');
   expect(text).toContain(`Total$ ${(2 * 69900 + 79900 + 50000 + 20000).toLocaleString('es-CO')}`);
   within(summary).getByText('2 x Balaca Rosa, talla 8');
@@ -300,10 +300,10 @@ test('the bag shows the dress discount from the third dress on', async () => {
   await screen.findByRole('heading', { name: 'Tu bolso' });
   const summary = () => screen.getByRole('region', { name: 'Resumen' }).textContent!;
   expect(summary()).not.toContain('Descuento por');
-  expect(summary()).toContain('Lleva 1 vestido más y cada vestido te queda $ 10.000 más barato.');
+  expect(summary()).toContain('Lleva 1 vestido o conjunto más y cada uno te queda $ 10.000 más barato.');
   expect(summary()).toContain('Total de productos$ 184.800');
   await press('Agregar una unidad de Vestido Globos, talla 8');
-  await waitFor(() => expect(summary()).toContain('Descuento por 3 vestidos o más−$ 30.000'));
+  await waitFor(() => expect(summary()).toContain('Descuento por 3 vestidos o conjuntos−$ 30.000'));
   expect(summary()).toContain(`Total de productos$ ${(3 * 69900 + 25000).toLocaleString('es-CO')}`);
   expect(summary()).toContain('El envío se suma al finalizar la compra.');
   // Each dress line shows what it costs now.

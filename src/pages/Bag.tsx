@@ -72,7 +72,7 @@ export function Bag() {
           <PriceRows subtotal={priced.subtotal} discount={priced.discount} total={priced.subtotal - priced.discount} totalLabel="Total de productos" />
           {missing > 0 && missing < DRESS_DISCOUNT_FROM && (
             <p className="note">
-              Lleva {missing} {missing === 1 ? 'vestido' : 'vestidos'} más y cada vestido te queda {cop(DRESS_DISCOUNT_COP)} más barato.
+              Lleva {missing} {missing === 1 ? 'vestido o conjunto' : 'vestidos o conjuntos'} más y cada uno te queda {cop(DRESS_DISCOUNT_COP)} más barato.
             </p>
           )}
           <p className="note">El envío se suma al finalizar la compra.</p>

@@ -189,12 +189,12 @@ test('an order is priced by the server, keeps a snapshot, reserves stock and has
     line('vestido-globos', 8, 2),
   ]);
   expect(code).toMatch(/^[0-9A-F]{16}$/);
-  // Three dresses: each costs 10.000 less; the set is not a dress.
+  // Three dresses and a set: four units, each costs 10.000 less (sets count as dresses).
   expect(await stored(code)).toMatchObject({
     subtotal_cop: 3 * 79900 + 84900,
-    discount_cop: 30000,
+    discount_cop: 40000,
     shipping_cop: 20000,
-    total_cop: 3 * 69900 + 84900 + 20000,
+    total_cop: 3 * 69900 + 74900 + 20000,
     payment_status: 'pending',
     fulfilment_status: 'new',
     stock_state: 'reserved',
@@ -205,7 +205,7 @@ test('an order is priced by the server, keeps a snapshot, reserves stock and has
   expect(await one(`select (reserved_until - created_at)::text as ttl, policy_accepted_at is not null as accepted from orders`))
     .toEqual({ ttl: '02:00:00', accepted: true });
   expect(await rows('select product_id, size, name, quantity, list_price_cop, unit_price_cop from order_items order by product_id')).toEqual([
-    { product_id: 'conjunto-denim', size: 8, name: 'Conjunto Denim', quantity: 1, list_price_cop: 84900, unit_price_cop: 84900 },
+    { product_id: 'conjunto-denim', size: 8, name: 'Conjunto Denim', quantity: 1, list_price_cop: 84900, unit_price_cop: 74900 },
     { product_id: 'vestido-globos', size: 8, name: 'Vestido Globos', quantity: 3, list_price_cop: 79900, unit_price_cop: 69900 },
   ]);
   expect([await stock(), await stock('conjunto-denim')]).toEqual([2, 4]);
@@ -229,7 +229,8 @@ test.each<[string, number, ReturnType<typeof line>[]]>([
   ['two dresses', 0, [GLOBOS]],
   ['two dresses of two models', 0, [line('vestido-globos', 8, 1), ELEFANTITA(0, 1)]],
   ['two dresses and many accessories', 0, [GLOBOS, BALACA(5)]],
-  ['two dresses and a set', 0, [GLOBOS, line('conjunto-denim', 8, 1)]],
+  ['two dresses and a set (sets count as dresses)', 30000, [GLOBOS, line('conjunto-denim', 8, 1)]],
+  ['three sets', 30000, [line('conjunto-denim', 8, 3)]],
   ['three units of one dress', 30000, [line('vestido-globos', 8, 3)]],
   ['three dresses across models and sizes', 30000, [line('vestido-globos', 8, 1), line('vestido-globos', 10, 1), ELEFANTITA(0, 1)]],
   ['three dresses and accessories', 30000, [line('vestido-globos', 8, 3), BALACA(2)]],
@@ -239,10 +240,10 @@ test.each<[string, number, ReturnType<typeof line>[]]>([
   const saved = await stored(code);
   const list = Number(saved.subtotal_cop);
   expect(saved).toMatchObject({ discount_cop: discount, shipping_cop: 20000, total_cop: list - discount + 20000 });
-  // Accessories and sets never get the discount.
+  // Dresses and sets get the discount; accessories never do.
   for (const item of await rows(`select i.list_price_cop, i.unit_price_cop, p.category from order_items i
       join products p on p.id = i.product_id`))
-    expect(Number(item.list_price_cop) - Number(item.unit_price_cop)).toBe(item.category === 'Vestidos' && discount ? 10000 : 0);
+    expect(Number(item.list_price_cop) - Number(item.unit_price_cop)).toBe(['Vestidos', 'Conjuntos'].includes(String(item.category)) && discount ? 10000 : 0);
   // The bag shows what the server charges.
   const catalogue = (await rows('select id, category, price_cop from products')).map(
     (p) => ({ ...SAMPLE_PRODUCTS[0], id: p.id, category: p.category, price: p.price_cop }) as Product,

@@ -275,7 +275,7 @@ begin
   select coalesce(sum(l.quantity), 0) into v_dresses
     from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
     join public.products p on p.id = l."productId"
-    where p.category = 'Vestidos';
+    where p.category in ('Vestidos', 'Conjuntos'); -- S13: sets count as dresses
 
   -- Read once, so the total and the snapshot cannot disagree.
   select jsonb_agg(jsonb_build_object('productId', x.id, 'size', x.size, 'quantity', x.quantity,
@@ -285,7 +285,7 @@ begin
     into v_priced, v_subtotal, v_discount
     from (
       select p.id, l.size, l.quantity, p.name, p.price_cop as list,
-        case when p.category = 'Vestidos' and v_dresses >= 3 then greatest(p.price_cop - 10000, 0)
+        case when p.category in ('Vestidos', 'Conjuntos') and v_dresses >= 3 then greatest(p.price_cop - 10000, 0)
           else p.price_cop end as unit
       from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
       join public.products p on p.id = l."productId"
