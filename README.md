@@ -31,7 +31,8 @@ Project setup:
 2. Authentication, Email provider: keep **Confirm email** on and set the minimum password length to **6** and Password Requirements to **lowercase, uppercase letters, digits and symbols** (the sign-up form shows and checks the same rules).
 3. Authentication, URL configuration: set the site URL and allow `<site>/cuenta` as a redirect URL
    (confirmation and password recovery links return there).
-4. Configure your own SMTP sender before launch; the built-in one is heavily rate limited.
+4. Configure your own SMTP sender before launch (see Auth emails). The built-in one sends at most 2 emails
+   per hour and only to members of the Supabase team: shoppers get no confirmation or recovery email.
 
 Later migrations must grant each new table explicitly: the first one turns off the default
 grants to the client roles.
@@ -139,7 +140,14 @@ Templates live in `supabase/templates/`; the subject is on the first line of eac
 Paste them in Authentication, Emails, Templates: `confirmation.html` into **Confirm signup**,
 `recovery.html` into **Reset password**.
 
-The sender name can only be changed with your own SMTP. With Resend and your domain:
+The sender name can only be changed with your own SMTP.
+
+Without a domain, a Gmail account of the store works to start with (personal accounts send about 500
+emails a day): turn on 2-Step Verification, create an app password, and in Supabase, Authentication,
+Emails, SMTP Settings use host `smtp.gmail.com`, port `465`, the Gmail address as username and sender,
+the app password (a secret: paste it only into Supabase) and sender name `Creaciones Laurita`.
+
+With Resend and your domain:
 
 1. Create a Resend account, add the domain and publish the DNS records it shows (SPF, DKIM) until
    the domain is verified.

@@ -131,6 +131,34 @@ function AccountForm({ email, password, submit, failure, onSubmit }: FieldsProps
   );
 }
 
+/** Supabase refuses another recovery email to the same account within a minute. */
+const RESEND_AFTER_MS = 60_000;
+const OFFLINE = 'No pudimos conectar. Revisa tu internet e inténtalo de nuevo.';
+
+/** The answer to "forgot password", the same for any email, and the way to ask again. */
+function ResetSent({ sentAt, onResend }: { sentAt: number; onResend: () => Promise<void> }) {
+  const { busy, error, run } = useRequest();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [sentAt]);
+  const wait = Math.ceil((sentAt + RESEND_AFTER_MS - now) / 1000);
+  return (
+    <>
+      <p className="success" role="status">
+        Si ese correo tiene una cuenta, te enviamos un enlace para cambiar la contraseña. Puede tardar unos minutos:
+        revisa también el spam y ábrelo en este mismo navegador.
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn alt" disabled={busy || wait > 0} onClick={() => run(onResend, OFFLINE)}>
+        {wait > 0 ? `Enviar de nuevo en ${wait} s` : 'Enviar de nuevo'}
+      </button>
+    </>
+  );
+}
+
 function SignedIn({ email, notice }: { email: string; notice: string }) {
   const { backend, saveNow } = useShop();
   const { busy, error, run } = useRequest();
@@ -173,8 +201,23 @@ export function Account() {
   const { hash, search } = useLocation();
   const [mode, setMode] = useState<Mode>('enter');
   const [notice, setNotice] = useState('');
+  /** The recovery email on screen. */
+  const [reset, setReset] = useState<{ email: string; sentAt: number } | null>(null);
+  // Kept after leaving the form: asking again too soon would be refused without telling the shopper.
+  const sent = useRef(new Map<string, number>());
+  const sendReset = async (address: string) => {
+    const email = address.toLowerCase();
+    let sentAt = sent.current.get(email);
+    if (sentAt === undefined || Date.now() - sentAt >= RESEND_AFTER_MS) {
+      await backend!.requestPasswordReset(email);
+      sentAt = Date.now();
+      sent.current.set(email, sentAt);
+    }
+    setReset({ email, sentAt });
+  };
   const go = (next: Mode) => {
     setMode(next);
+    setReset(null);
     setNotice('');
   };
   // Nothing said to one session is shown after it ends.
@@ -214,9 +257,11 @@ export function Account() {
     content = (
       <>
         <h1>{TITLES[mode]}</h1>
-        {expiredLink && !notice && <p className="error" role="alert">El enlace ya venció o no es válido. Pide uno nuevo.</p>}
+        {expiredLink && !notice && !reset && <p className="error" role="alert">El enlace ya venció o no es válido. Pide uno nuevo.</p>}
         {notice ? (
           <p className="success" role="status">{notice}</p>
+        ) : reset ? (
+          <ResetSent sentAt={reset.sentAt} onResend={() => sendReset(reset.email)} />
         ) : mode === 'enter' ? (
           <AccountForm
             key="enter"
@@ -243,11 +288,8 @@ export function Account() {
             key="forgot"
             email="email"
             submit="Enviar enlace"
-            failure="No pudimos conectar. Revisa tu internet e inténtalo de nuevo."
-            onSubmit={async (email) => {
-              await backend.requestPasswordReset(email);
-              setNotice('Si ese correo tiene una cuenta, te enviamos un enlace para cambiar la contraseña.');
-            }}
+            failure={OFFLINE}
+            onSubmit={sendReset}
           />
         )}
         <div className="account-links">

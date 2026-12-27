@@ -210,6 +210,44 @@ test('forgot password answers the same for any email', async () => {
   screen.getByText(/Si ese correo tiene una cuenta, te enviamos un enlace/);
 });
 
+test('S21: another recovery email waits a minute, also after leaving the form, and says where to look', async () => {
+  const { backend } = fakeBackend();
+  open('/cuenta', backend);
+  await press('Olvidé mi contraseña');
+  await type('Correo', 'quien@example.com');
+  const start = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+  try {
+    await press('Enviar enlace');
+    screen.getByText(/revisa también el spam y ábrelo en este mismo navegador/);
+    const again = () => screen.getByRole('button', { name: /^Enviar de nuevo/ }) as HTMLButtonElement;
+    expect(again().textContent).toBe('Enviar de nuevo en 60 s');
+    expect(again().disabled).toBe(true);
+    // The server would refuse this one, so it is not sent nor announced as new.
+    await press('Volver a ingresar');
+    await press('Olvidé mi contraseña');
+    await type('Correo', ' Quien@Example.com ');
+    clock.mockReturnValue(start + 20_000);
+    await press('Enviar enlace');
+    expect(backend.requestPasswordReset).toHaveBeenCalledTimes(1);
+    expect(again().textContent).toBe('Enviar de nuevo en 40 s');
+    clock.mockReturnValue(start + 60_000);
+    await waitFor(() => expect(again().disabled).toBe(false), { timeout: 3000 });
+    await press('Enviar de nuevo');
+    expect(backend.requestPasswordReset).toHaveBeenCalledTimes(2);
+    expect(again().disabled).toBe(true);
+    // A connection failure is said, and can be tried again at once.
+    clock.mockReturnValue(start + 120_000);
+    await waitFor(() => expect(again().disabled).toBe(false), { timeout: 3000 });
+    backend.requestPasswordReset.mockRejectedValueOnce(new Error('offline'));
+    await press('Enviar de nuevo');
+    expect((await screen.findByRole('alert')).textContent).toBe('No pudimos conectar. Revisa tu internet e inténtalo de nuevo.');
+    expect(again().disabled).toBe(false);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 test('the recovery link leads to setting a new password', async () => {
   const { backend, emit } = fakeBackend();
   open('/', backend);
