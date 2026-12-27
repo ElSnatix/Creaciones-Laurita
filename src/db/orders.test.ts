@@ -583,3 +583,15 @@ test('deleting an account keeps its orders', async () => {
   await db.exec(`delete from auth.users where id = '${C}'`);
   expect(await stored(code)).toMatchObject({ user_id: null });
 });
+
+test('functions created later are not executable by client roles', async () => {
+  await db.exec(`create function public.zz_future() returns int language sql as 'select 1'`);
+  const r = (
+    await db.query<{ a: boolean; u: boolean }>(
+      `select has_function_privilege('anon','public.zz_future()','execute') a,
+              has_function_privilege('authenticated','public.zz_future()','execute') u`,
+    )
+  ).rows[0];
+  await db.exec('drop function public.zz_future()');
+  expect(r).toEqual({ a: false, u: false });
+});

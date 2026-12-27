@@ -4,6 +4,9 @@
 -- As in 0001 for tables: nothing is granted to client roles unless written here.
 alter default privileges in schema public revoke all on sequences from public, anon, authenticated;
 alter default privileges in schema public revoke all on functions from public, anon, authenticated;
+-- Postgres grants EXECUTE to PUBLIC through a global default that the per-schema line above
+-- cannot remove; only a default without "in schema" does.
+alter default privileges revoke execute on functions from public;
 
 -- One row, always. While the shipping cost is empty nothing can be ordered (the shop then
 -- offers WhatsApp). The owner's flat rate is COP 20,000 per order.
