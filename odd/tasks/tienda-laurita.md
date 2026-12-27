@@ -51,12 +51,12 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - [x] T2 Project base, design system, header, home, contact (S1, S2, S5, S7, S9) — inline — done, see L9
 - [x] T3 Product page, size guide, filters, search, local wishlist and bag (S2, S3, S10) — inline — done, see L9
 - [x] T4 Supabase schema, access rules, sign-in, saved wishlist and bag (S4) — gentle-ai-worker + parent fixes, commits c237285..; not yet run against a real Supabase project, high risk: security
-- [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) (S12) (S13) — built, verified and reviewed (9067674, 07aebcf, 105fed2, 7d6b58a, then T10); left: apply 0002 (needs the user's yes), Wompi keys, deploy functions
+- [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) (S12) (S13) — built, verified and reviewed (9067674, 07aebcf, 105fed2, 7d6b58a, then T10); migrations applied and functions deployed (L36); left: Wompi keys as Supabase secrets, events URL, one sandbox payment
 - [x] T8 Password eye toggle and rules (S14) — inline, commit 5749812
 - [-] T9 Spanish auth emails and Resend sender (S15) — DROPPED by the user (L23); templates and README steps from f6122f7 stay in the repo, unused
 - [x] T10 Checkout hardening (S16) — commits 1113663, bfc1c4c, 343211b; reviewed, route: gentle-ai-worker (context backstop), high risk: security
-- [ ] T11 Sizes in months, color per reference, stock per color and size (S10) (S17) — inline, high risk: data
-- [ ] T12 Legal name and NIT (S18) — inline
+- [x] T11 Sizes in months, color per reference, stock per color and size (S10) (S17) — gentle-ai-worker (context backstop) + parent photos and fixes, high risk: data; commits 19287bc, 78a862b, 5511e12
+- [x] T12 Legal name and NIT (S18) — gentle-ai-worker, commit 78a862b
 - [ ] T6 Order tracking (S1) (S12) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
 
@@ -98,3 +98,5 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L32 Decisions for T11: 0001 is applied on Supabase and stays as is; the unapplied orders migration becomes 0003 and a new 0002 replaces product_sizes with product_colors and product_variants (product + color + size, stock). It deletes the example stock and any saved bags (example data only); products and favorites stay, and the seed fills the new tables. Earlier log lines that say "0002" mean the orders migration, now 0003.
 - L33 User allowed, by explicit choice after the effects were listed (example stock and saved bags are deleted): apply the migrations and seed on Supabase and deploy the two Wompi functions, once review and checks pass.
 - L34 T11 and T12 built (task my666sbi-1-z579): RED 44 failed, GREEN 295/295, build exit 0; parent rerun the same. Checked in Chrome at 1300 and 500 px. The sample photos are the real photos recolored by a script, not AI-generated: no image model is available here. The original photos are untouched.
+- L35 Reviews: 19287bc (review-e73fcde0e517f0bf), 78a862b (review-ef0f44dc7bad0f3a) and 5511e12 (review-37be2a60a6db4918) approved and acknowledged. Independent verification (task my66meoz-2-k4zz): S10, S12, S13, S17, S18 met, no blockers. Fixed from their notes, RED 3 then GREEN 298/298: renaming or deleting a color or size with an unpaid open order is refused; with a size filter the card opens the color that has it. Open, minor: no adapter-level test of the color in the account bag queries, no handler test of the color and size limits, no test that a paid order unlocks a rename, a baby set can be created but takes no size, sizes for accessories undecided.
+- L36 Applied on Supabase with the L33 permission. Before: 5 example products, stock unchanged, 1 saved bag line, 1 user. After: 0001 to 0003 applied, 12 colors, 76 variants, shipping 20000, row-level security on every table, client grants as designed, only order_status callable by clients, cron job release-reservations active. Functions create-order and wompi-events deployed without the platform JWT check; both answer 500 not_configured until the secrets exist. The store loads the real catalogue at 127.0.0.1:5173.
