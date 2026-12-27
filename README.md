@@ -26,7 +26,7 @@ starting with `VITE_`, the service-role credential.
 Project setup:
 
 1. Run `supabase/migrations/0001_catalog_and_accounts.sql`, then `supabase/seed.sql` (SQL editor or CLI).
-2. Authentication, Email provider: keep **Confirm email** on and set the minimum password length to **8**.
+2. Authentication, Email provider: keep **Confirm email** on and set the minimum password length to **6** and Password Requirements to **lowercase, uppercase letters, digits and symbols** (the sign-up form shows and checks the same rules).
 3. Authentication, URL configuration: set the site URL and allow `<site>/cuenta` as a redirect URL
    (confirmation and password recovery links return there).
 4. Configure your own SMTP sender before launch; the built-in one is heavily rate limited.

@@ -124,21 +124,76 @@ test('a pending sign-in cannot be sent twice', async () => {
   expect(backend.signIn).toHaveBeenCalledTimes(1);
 });
 
-test('creating an account needs 8 characters and then asks to confirm the email', async () => {
+test('creating an account needs 6 characters, an uppercase, a lowercase, a number and a symbol', async () => {
   const { backend } = fakeBackend();
   open('/cuenta', backend);
   await press('Crear una cuenta');
   expect(screen.getByLabelText('Contraseña').getAttribute('autocomplete')).toBe('new-password');
   expect(screen.getByLabelText('Correo').getAttribute('autocomplete')).toBe('email');
   await type('Correo', 'nueva@example.com');
-  await type('Contraseña', '1234567');
+  await type('Contraseña', 'abc');
   await press('Crear cuenta');
-  expect(screen.getByRole('alert').textContent).toBe('La contraseña debe tener al menos 8 caracteres.');
+  expect(screen.getByRole('alert').textContent).toBe(
+    'La contraseña necesita: mínimo 6 caracteres, una mayúscula, un número, un carácter especial (! # $ % & * ? …).',
+  );
   expect(backend.signUp).not.toHaveBeenCalled();
-  await type('Contraseña', '8');
+  await type('Contraseña', 'D1¿');
   await press('Crear cuenta');
-  expect(backend.signUp).toHaveBeenCalledWith('nueva@example.com', '12345678');
+  expect(screen.getByRole('alert').textContent).toBe('La contraseña necesita: un carácter especial (! # $ % & * ? …).');
+  expect(backend.signUp).not.toHaveBeenCalled();
+  await type('Contraseña', '#');
+  await press('Crear cuenta');
+  expect(backend.signUp).toHaveBeenCalledWith('nueva@example.com', 'abcD1¿#');
   screen.getByText(/Si el correo se puede registrar, te llegará un mensaje para confirmar la cuenta/);
+});
+
+test('the password rules are listed and tick as they are met', async () => {
+  const { backend } = fakeBackend();
+  open('/cuenta', backend);
+  await press('Crear una cuenta');
+  const rules = () =>
+    within(screen.getByRole('list', { name: 'La contraseña necesita' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent?.trim());
+  expect(rules()).toEqual([
+    '○ mínimo 6 caracteres (falta)',
+    '○ una mayúscula (falta)',
+    '○ una minúscula (falta)',
+    '○ un número (falta)',
+    '○ un carácter especial (! # $ % & * ? …) (falta)',
+  ]);
+  await type('Contraseña', 'A1');
+  expect(rules()).toEqual([
+    '○ mínimo 6 caracteres (falta)',
+    '✓ una mayúscula (listo)',
+    '○ una minúscula (falta)',
+    '✓ un número (listo)',
+    '○ un carácter especial (! # $ % & * ? …) (falta)',
+  ]);
+});
+
+test('sign-in does not list or check the new-password rules', async () => {
+  const { backend } = fakeBackend();
+  open('/cuenta', backend);
+  expect(screen.queryByRole('list', { name: 'La contraseña necesita' })).toBeNull();
+  await signIn(ANA.email, 'abc');
+  expect(backend.signIn).toHaveBeenCalledWith(ANA.email, 'abc');
+});
+
+test('the eye button shows and hides the password', async () => {
+  const { backend } = fakeBackend();
+  open('/cuenta', backend);
+  const field = screen.getByLabelText('Contraseña');
+  await type('Contraseña', 'secreta');
+  expect(field.getAttribute('type')).toBe('password');
+  await press('Mostrar contraseña');
+  expect(field.getAttribute('type')).toBe('text');
+  expect(screen.getByRole('button', { name: 'Ocultar contraseña' }).getAttribute('aria-pressed')).toBe('true');
+  expect((field as HTMLInputElement).value).toBe('secreta');
+  await press('Ocultar contraseña');
+  expect(field.getAttribute('type')).toBe('password');
+  await press('Crear una cuenta');
+  screen.getByRole('button', { name: 'Mostrar contraseña' });
 });
 
 test('forgot password answers the same for any email', async () => {
@@ -157,9 +212,9 @@ test('the recovery link leads to setting a new password', async () => {
   await act(async () => emit({ user: ANA, recovery: true }));
   await screen.findByRole('heading', { name: 'Crea una contraseña nueva' });
   expect(screen.getByLabelText('Contraseña nueva').getAttribute('autocomplete')).toBe('new-password');
-  await type('Contraseña nueva', 'otra-clave-larga');
+  await type('Contraseña nueva', 'Otra-clave1');
   await press('Guardar contraseña');
-  expect(backend.updatePassword).toHaveBeenCalledWith('otra-clave-larga');
+  expect(backend.updatePassword).toHaveBeenCalledWith('Otra-clave1');
   await screen.findByRole('heading', { name: 'Mi cuenta' });
   screen.getByText('Tu contraseña quedó guardada.');
   await press('Cerrar sesión');

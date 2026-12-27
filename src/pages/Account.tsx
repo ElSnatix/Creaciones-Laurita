@@ -3,8 +3,20 @@ import { Link, useLocation } from 'react-router';
 import { whatsappUrl } from '../lib/format';
 import { useShop } from '../state/shop';
 
-const MIN_PASSWORD = 8;
-const SHORT_PASSWORD = `La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`;
+const MIN_PASSWORD = 6;
+/** Supabase's symbol set for the "lower, upper, digits and symbols" password requirement. */
+const SYMBOLS = `!@#$%^&*()_+-=[]{};'\\:"|<>?,./\`~`;
+
+/** Same rules Supabase enforces (Authentication, Email: length 6 and letters, digits, symbols). */
+const PASSWORD_RULES: { label: string; met: (value: string) => boolean }[] = [
+  { label: `mínimo ${MIN_PASSWORD} caracteres`, met: (v) => v.length >= MIN_PASSWORD },
+  { label: 'una mayúscula', met: (v) => /[A-Z]/.test(v) },
+  { label: 'una minúscula', met: (v) => /[a-z]/.test(v) },
+  { label: 'un número', met: (v) => /[0-9]/.test(v) },
+  { label: 'un carácter especial (! # $ % & * ? …)', met: (v) => [...v].some((c) => SYMBOLS.includes(c)) },
+];
+
+const missingRules = (value: string) => PASSWORD_RULES.filter((rule) => !rule.met(value)).map((rule) => rule.label);
 
 /** Runs one request at a time and keeps its error message. */
 function useRequest() {
@@ -36,6 +48,55 @@ type FieldsProps = {
   onSubmit: (email: string, password: string) => Promise<void>;
 };
 
+function PasswordField({ label, autoComplete, isNew }: { label: string; autoComplete: string; isNew: boolean }) {
+  const [visible, setVisible] = useState(false);
+  const [value, setValue] = useState('');
+  return (
+    <div className="field">
+      <label htmlFor="password">{label}</label>
+      <div className="password-input">
+        <input
+          id="password"
+          name="password"
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          minLength={isNew ? MIN_PASSWORD : undefined}
+          aria-describedby={isNew ? 'password-hint' : undefined}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          required
+        />
+        <button
+          type="button"
+          className="password-toggle"
+          aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+          aria-pressed={visible}
+          onClick={() => setVisible((v) => !v)}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            {visible && <path d="M4 4l16 16" />}
+          </svg>
+        </button>
+      </div>
+      {isNew && (
+        <ul id="password-hint" className="password-rules" aria-label="La contraseña necesita">
+          {PASSWORD_RULES.map((rule) => {
+            const met = rule.met(value);
+            return (
+              <li key={rule.label} data-met={met}>
+                <span aria-hidden="true">{met ? '✓' : '○'}</span> {rule.label}
+                <span className="visually-hidden">{met ? ' (listo)' : ' (falta)'}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function AccountForm({ email, password, submit, failure, onSubmit }: FieldsProps) {
   const { busy, error, setError, run } = useRequest();
   const isNew = password?.autoComplete === 'new-password';
@@ -47,7 +108,8 @@ function AccountForm({ email, password, submit, failure, onSubmit }: FieldsProps
     const secret = String(data.get('password') ?? '');
     if (email && !/^\S+@\S+\.\S+$/.test(address)) return setError('Escribe un correo válido.');
     if (password && !secret) return setError('Escribe tu contraseña.');
-    if (isNew && secret.length < MIN_PASSWORD) return setError(SHORT_PASSWORD);
+    const missing = isNew ? missingRules(secret) : [];
+    if (missing.length) return setError(`La contraseña necesita: ${missing.join(', ')}.`);
     void run(() => onSubmit(address, secret), failure);
   };
 
@@ -60,19 +122,7 @@ function AccountForm({ email, password, submit, failure, onSubmit }: FieldsProps
         </div>
       )}
       {password && (
-        <div className="field">
-          <label htmlFor="password">{password.label}</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete={password.autoComplete}
-            minLength={isNew ? MIN_PASSWORD : undefined}
-            aria-describedby={isNew ? 'password-hint' : undefined}
-            required
-          />
-          {isNew && <p id="password-hint" className="note">Mínimo {MIN_PASSWORD} caracteres.</p>}
-        </div>
+        <PasswordField label={password.label} autoComplete={password.autoComplete} isNew={isNew} />
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <button className="btn" disabled={busy}>{busy ? 'Un momento…' : submit}</button>

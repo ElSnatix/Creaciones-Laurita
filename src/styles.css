@@ -196,3 +196,13 @@ footer { margin-top: 80px; padding: 44px 0; background: var(--blush); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Password field: eye toggle and live rule checklist */
+.password-input { position: relative; }
+.password-input input { width: 100%; padding-right: 52px; }
+.password-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; transition: background 0.2s, color 0.2s; }
+.password-toggle:hover, .password-toggle[aria-pressed="true"] { background: var(--blush); color: var(--pink); }
+.password-rules { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.9rem; color: #7a5c6e; }
+.password-rules li { transition: color 0.2s; }
+.password-rules li[data-met="true"] { color: #1f7a4d; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
