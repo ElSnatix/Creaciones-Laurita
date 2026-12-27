@@ -33,8 +33,10 @@ const REFUSALS: Record<string, number> = {
 const hasOnly = (value: Record<string, unknown>, keys: string[]) =>
   Object.keys(value).length === keys.length && keys.every((k) => Object.hasOwn(value, k));
 
-type Line = { productId: string; size: number; quantity: number };
+type Line = { productId: string; color: string; size: string; quantity: number };
 type Request_ = { retry: { code: string; email: string } } | { key: string; buyer: Buyer; lines: Line[] };
+
+const text = (value: unknown, max: number) => typeof value === 'string' && value.length >= 1 && value.length <= max;
 
 const BUYER_TEXT = ['name', 'email', 'phone', 'department', 'city', 'address', 'details'];
 
@@ -54,9 +56,9 @@ function parse(body: unknown): Request_ | null {
   if (!BUYER_TEXT.every((f) => typeof buyer[f] === 'string')) return null;
   if (Object.keys(buyerErrors(buyer as Buyer)).length) return null;
   const valid = (line: unknown) =>
-    isObject(line) && hasOnly(line, ['productId', 'size', 'quantity'])
-    && typeof line.productId === 'string' && line.productId.length >= 1 && line.productId.length <= 100
-    && Number.isInteger(line.size) && Number.isInteger(line.quantity)
+    isObject(line) && hasOnly(line, ['productId', 'color', 'size', 'quantity'])
+    && text(line.productId, 100) && text(line.color, 40) && text(line.size, 20)
+    && Number.isInteger(line.quantity)
     && (line.quantity as number) >= 1 && (line.quantity as number) <= 10;
   if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES || !lines.every(valid)) return null;
   return { key, buyer: cleanBuyer(buyer as Buyer), lines: lines as Line[] };

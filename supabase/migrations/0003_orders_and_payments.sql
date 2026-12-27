@@ -59,13 +59,14 @@ create index orders_reserved on public.orders (reserved_until) where stock_state
 create table public.order_items (
   order_id uuid not null references public.orders (id) on delete cascade,
   product_id text not null,
-  size smallint not null,
+  color text not null,
+  size text not null,
   name text not null,
   quantity integer not null check (quantity between 1 and 10),
   list_price_cop integer not null check (list_price_cop > 0),
   -- What is charged per unit: the list price, less the dress discount, never below zero.
   unit_price_cop integer not null check (unit_price_cop between 0 and list_price_cop),
-  primary key (order_id, product_id, size)
+  primary key (order_id, product_id, color, size)
 );
 
 create table public.payment_attempts (
@@ -132,18 +133,18 @@ language sql security definer set search_path = '' as $$
   where id = p_order;
 $$;
 
-/* Lock order everywhere: order rows first, then size rows sorted by product and size. */
+/* Lock order everywhere: order rows first, then variant rows sorted by product, color and size. */
 
-/** Returns the stock of orders the caller has already locked, along with their size rows. */
+/** Returns the stock of orders the caller has already locked, along with their variant rows. */
 create function public.release_orders(p_orders uuid[]) returns void
 language sql security definer set search_path = '' as $$
-  update public.product_sizes s set stock = s.stock + t.quantity
+  update public.product_variants s set stock = s.stock + t.quantity
   from (
-    select product_id, size, sum(quantity) as quantity
+    select product_id, color, size, sum(quantity) as quantity
     from public.order_items where order_id = any (p_orders)
-    group by product_id, size
+    group by product_id, color, size
   ) t
-  where s.product_id = t.product_id and s.size = t.size;
+  where s.product_id = t.product_id and s.color = t.color and s.size = t.size;
   update public.orders set stock_state = 'released', updated_at = now() where id = any (p_orders);
 $$;
 
@@ -156,16 +157,16 @@ begin
     select id from public.orders
     where stock_state = 'reserved' and payment_status <> 'paid' and reserved_until <= now()
     order by id for update skip locked);
-  perform 1 from public.product_sizes s
+  perform 1 from public.product_variants s
     where exists (select 1 from public.order_items i
-      where i.order_id = any (v_expired) and i.product_id = s.product_id and i.size = s.size)
-    order by s.product_id, s.size for update;
+      where i.order_id = any (v_expired) and i.product_id = s.product_id and i.color = s.color and i.size = s.size)
+    order by s.product_id, s.color, s.size for update;
   perform public.release_orders(v_expired);
   return cardinality(v_expired);
 end $$;
 
 /** p_buyer: {name, email, phone, department, city, address, details, acceptPolicy}.
-    p_lines: [{productId, size, quantity}]. Prices are never taken from the caller.
+    p_lines: [{productId, color, size, quantity}]. Prices are never taken from the caller.
     Dress discount (S13): with 3 or more dress units in the order (any model or size), each dress
     unit costs 10,000 less, never below zero. Other categories neither count nor get it.
     src/lib/pricing.ts shows the same rule in the bag; src/db/orders.test.ts keeps them equal. */
@@ -195,24 +196,26 @@ begin
   for v_line in select value from jsonb_array_elements(p_lines) loop
     if jsonb_typeof(v_line) <> 'object'
       or jsonb_typeof(v_line -> 'productId') is distinct from 'string'
-      or jsonb_typeof(v_line -> 'size') is distinct from 'number'
+      or jsonb_typeof(v_line -> 'color') is distinct from 'string'
+      or jsonb_typeof(v_line -> 'size') is distinct from 'string'
       or jsonb_typeof(v_line -> 'quantity') is distinct from 'number' then
       raise exception 'invalid_lines';
     end if;
     if (v_line ->> 'quantity')::numeric not in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
-      or (v_line ->> 'size')::numeric not in (0, 2, 4, 6, 8, 10, 12, 14, 16) then
+      or (v_line ->> 'size') not in ('0-6 meses', '6-12 meses', '12-18 meses', '18-24 meses', '24-36 meses',
+      '4', '6', '8', '10', '12', '14', '16') then
       raise exception 'invalid_lines';
     end if;
   end loop;
-  -- Repeated product and size are one line.
-  select jsonb_agg(jsonb_build_object('productId', m.product_id, 'size', m.size, 'quantity', m.quantity)
-      order by m.product_id, m.size)
+  -- Repeated product, color and size are one line.
+  select jsonb_agg(jsonb_build_object('productId', m.product_id, 'color', m.color, 'size', m.size, 'quantity', m.quantity)
+      order by m.product_id, m.color, m.size)
     into v_lines
     from (
-      select e ->> 'productId' as product_id, (e ->> 'size')::numeric::integer as size,
+      select e ->> 'productId' as product_id, e ->> 'color' as color, e ->> 'size' as size,
         sum((e ->> 'quantity')::numeric)::integer as quantity
       from jsonb_array_elements(p_lines) e
-      group by 1, 2
+      group by 1, 2, 3
     ) m;
   if exists (select 1 from jsonb_array_elements(v_lines) l where (l ->> 'quantity')::integer > 10) then
     raise exception 'invalid_lines';
@@ -263,46 +266,46 @@ begin
     raise exception 'too_many_open_orders';
   end if;
 
-  -- Expired reservations are released first. Every size row touched is locked in one sorted pass.
+  -- Expired reservations are released first. Every variant row touched is locked in one sorted pass.
   v_expired := array(
     select id from public.orders
     where stock_state = 'reserved' and payment_status <> 'paid' and reserved_until <= now()
     order by id for update skip locked);
-  perform 1 from public.product_sizes s
+  perform 1 from public.product_variants s
     where exists (select 1 from public.order_items i
-        where i.order_id = any (v_expired) and i.product_id = s.product_id and i.size = s.size)
+        where i.order_id = any (v_expired) and i.product_id = s.product_id and i.color = s.color and i.size = s.size)
       or exists (select 1 from jsonb_array_elements(v_lines) l
-        where l ->> 'productId' = s.product_id and (l ->> 'size')::integer = s.size)
-    order by s.product_id, s.size for update;
+        where l ->> 'productId' = s.product_id and l ->> 'color' = s.color and l ->> 'size' = s.size)
+    order by s.product_id, s.color, s.size for update;
   perform public.release_orders(v_expired);
 
-  select jsonb_agg(jsonb_build_object('productId', l."productId", 'size', l.size, 'available', coalesce(s.stock, 0))
-      order by l."productId", l.size)
+  select jsonb_agg(jsonb_build_object('productId', l."productId", 'color', l.color, 'size', l.size,
+      'available', coalesce(s.stock, 0)) order by l."productId", l.color, l.size)
     into v_short
-    from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
+    from jsonb_to_recordset(v_lines) as l("productId" text, color text, size text, quantity integer)
     left join public.products p on p.id = l."productId" and p.active
-    left join public.product_sizes s on s.product_id = p.id and s.size = l.size
+    left join public.product_variants s on s.product_id = p.id and s.color = l.color and s.size = l.size
     where s.stock is null or s.stock < l.quantity;
   if v_short is not null then
     raise exception using message = 'insufficient_stock', detail = v_short::text;
   end if;
 
   select coalesce(sum(l.quantity), 0) into v_dresses
-    from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
+    from jsonb_to_recordset(v_lines) as l("productId" text, color text, size text, quantity integer)
     join public.products p on p.id = l."productId"
     where p.category in ('Vestidos', 'Conjuntos'); -- S13: sets count as dresses
 
   -- Read once, so the total and the snapshot cannot disagree.
-  select jsonb_agg(jsonb_build_object('productId', x.id, 'size', x.size, 'quantity', x.quantity,
+  select jsonb_agg(jsonb_build_object('productId', x.id, 'color', x.color, 'size', x.size, 'quantity', x.quantity,
         'name', x.name, 'list', x.list, 'unit', x.unit)),
       sum(x.list * x.quantity),
       sum((x.list - x.unit) * x.quantity)
     into v_priced, v_subtotal, v_discount
     from (
-      select p.id, l.size, l.quantity, p.name, p.price_cop as list,
+      select p.id, l.color, l.size, l.quantity, p.name, p.price_cop as list,
         case when p.category in ('Vestidos', 'Conjuntos') and v_dresses >= 3 then greatest(p.price_cop - 10000, 0)
           else p.price_cop end as unit
-      from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
+      from jsonb_to_recordset(v_lines) as l("productId" text, color text, size text, quantity integer)
       join public.products p on p.id = l."productId"
     ) x;
   -- Wompi cannot charge zero.
@@ -325,12 +328,13 @@ begin
     raise exception 'invalid_buyer';
   end;
 
-  insert into public.order_items (order_id, product_id, size, name, quantity, list_price_cop, unit_price_cop)
-    select v_order, l."productId", l.size, l.name, l.quantity, l.list, l.unit
-    from jsonb_to_recordset(v_priced) as l("productId" text, size integer, quantity integer, name text, list integer, unit integer);
-  update public.product_sizes s set stock = s.stock - l.quantity
-    from jsonb_to_recordset(v_lines) as l("productId" text, size integer, quantity integer)
-    where s.product_id = l."productId" and s.size = l.size;
+  insert into public.order_items (order_id, product_id, color, size, name, quantity, list_price_cop, unit_price_cop)
+    select v_order, l."productId", l.color, l.size, l.name, l.quantity, l.list, l.unit
+    from jsonb_to_recordset(v_priced)
+      as l("productId" text, color text, size text, quantity integer, name text, list integer, unit integer);
+  update public.product_variants s set stock = s.stock - l.quantity
+    from jsonb_to_recordset(v_lines) as l("productId" text, color text, size text, quantity integer)
+    where s.product_id = l."productId" and s.color = l.color and s.size = l.size;
 
   return jsonb_build_object('code', v_code);
 end $$;
@@ -428,17 +432,17 @@ begin
     if v_stock = 'reserved' then
       v_stock := 'sold';
     elsif v_stock = 'released' then
-      perform 1 from public.product_sizes s
-        join public.order_items i on i.product_id = s.product_id and i.size = s.size
+      perform 1 from public.product_variants s
+        join public.order_items i on i.product_id = s.product_id and i.color = s.color and i.size = s.size
         where i.order_id = v_order.id
-        order by s.product_id, s.size for update of s;
+        order by s.product_id, s.color, s.size for update of s;
       -- Stock is taken again only when every line can be filled.
       if not exists (select 1 from public.order_items i
-          left join public.product_sizes s on s.product_id = i.product_id and s.size = i.size
+          left join public.product_variants s on s.product_id = i.product_id and s.color = i.color and s.size = i.size
           where i.order_id = v_order.id and (s.stock is null or s.stock < i.quantity)) then
-        update public.product_sizes s set stock = s.stock - i.quantity
+        update public.product_variants s set stock = s.stock - i.quantity
           from public.order_items i
-          where i.order_id = v_order.id and s.product_id = i.product_id and s.size = i.size;
+          where i.order_id = v_order.id and s.product_id = i.product_id and s.color = i.color and s.size = i.size;
         v_stock := 'sold';
       end if;
     end if;
@@ -498,8 +502,11 @@ language sql stable security definer set search_path = '' as $$
     'createdAt', o.created_at,
     'carrier', o.carrier,
     'trackingNumber', o.tracking_number,
-    'items', (select jsonb_agg(jsonb_build_object('name', i.name, 'size', i.size, 'quantity', i.quantity,
-        'listPrice', i.list_price_cop, 'unitPrice', i.unit_price_cop) order by i.name, i.size)
+    'items', (select jsonb_agg(jsonb_build_object('name', i.name, 'color', i.color, 'size', i.size, 'quantity', i.quantity,
+        'listPrice', i.list_price_cop, 'unitPrice', i.unit_price_cop)
+        -- Sizes in catalogue order, not as text.
+        order by i.name, i.color, array_position(array['0-6 meses', '6-12 meses', '12-18 meses', '18-24 meses', '24-36 meses',
+      '4', '6', '8', '10', '12', '14', '16'], i.size))
       from public.order_items i where i.order_id = o.id))
   from public.orders o
   where o.code = upper(btrim(p_code)) and o.email = lower(btrim(p_email));

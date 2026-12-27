@@ -2,7 +2,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import first from '../../supabase/migrations/0001_catalog_and_accounts.sql?raw';
-import second from '../../supabase/migrations/0002_orders_and_payments.sql?raw';
+import second from '../../supabase/migrations/0002_colors_and_variants.sql?raw';
+import third from '../../supabase/migrations/0003_orders_and_payments.sql?raw';
 import seed from '../../supabase/seed.sql?raw';
 import { DEPARTMENTS } from '../../supabase/functions/_shared/checkout.ts';
 import { SAMPLE_PRODUCTS, type Product } from '../lib/catalog';
@@ -23,8 +24,12 @@ const BUYER = {
   details: 'Apto 301',
   acceptPolicy: true,
 };
-const line = (productId: string, size: number, quantity: number) => ({ productId, size, quantity });
-const GLOBOS = line('vestido-globos', 8, 2);
+const COLOR: Record<string, string> = {
+  'vestido-elefantita': 'Rojo', 'vestido-globos': 'Rojo', 'conjunto-denim': 'Azul', 'balaca-rosa': 'Rosado',
+};
+const line = (productId: string, size: string, quantity: number, color = COLOR[productId] ?? 'Rojo') =>
+  ({ productId, color, size, quantity });
+const GLOBOS = line('vestido-globos', '8', 2);
 
 let db: PGlite;
 let rpc: ReturnType<typeof serviceRpc>;
@@ -32,13 +37,13 @@ let rpc: ReturnType<typeof serviceRpc>;
 const rows = async (sql: string) => (await db.query<Record<string, unknown>>(sql)).rows;
 const one = async (sql: string) => (await rows(sql))[0];
 const run = (role: Role, sql: string, uid = '') => as(db, role, uid, sql);
-const stock = async (id = 'vestido-globos', size = 8) =>
-  (await one(`select stock from product_sizes where product_id = '${id}' and size = ${size}`)).stock;
+const stock = async (id = 'vestido-globos', size = '8', color = COLOR[id]) =>
+  (await one(`select stock from product_variants where product_id = '${id}' and color = '${color}' and size = '${size}'`)).stock;
 const snapshot = async () => ({
   settings: await rows('select * from store_settings'),
-  sizes: await rows('select * from product_sizes order by product_id, size'),
+  variants: await rows('select * from product_variants order by product_id, color, size'),
   orders: await rows('select * from orders order by id'),
-  items: await rows('select * from order_items order by order_id, product_id, size'),
+  items: await rows('select * from order_items order by order_id, product_id, color, size'),
   attempts: await rows('select * from payment_attempts order by reference'),
 });
 
@@ -76,17 +81,20 @@ beforeAll(async () => {
   await db.exec(STUB);
   await db.exec(first);
   await db.exec(second);
+  await db.exec(third);
   await db.exec(seed);
   await db.exec(`insert into auth.users values ('${A}'), ('${B}')`);
-  await db.exec(`insert into products (id, name, category, audience, color, price_cop, image, image_alt)
-      values ('balaca-rosa', 'Balaca Rosa', 'Accesorios', 'Niña', 'Rosado', 25000, '/x.jpg', 'x');
-    insert into product_sizes values ('balaca-rosa', 8, 5);`);
+  await db.exec(`insert into products (id, name, category, audience, price_cop)
+      values ('balaca-rosa', 'Balaca Rosa', 'Accesorios', 'Niña', 25000);
+    insert into product_colors (product_id, name, swatch, image, image_alt)
+      values ('balaca-rosa', 'Rosado', '#f0609a', '/x.jpg', 'x');
+    insert into product_variants values ('balaca-rosa', 'Rosado', '8', 5);`);
   rpc = serviceRpc(db);
 }, 60_000);
 beforeEach(async () => {
   await db.exec(`
     delete from orders;
-    update product_sizes set stock = 5;
+    update product_variants set stock = 5;
     update products set price_cop = 79900, active = true where id = 'vestido-globos';
     update store_settings set shipping_cop = 20000;
   `);
@@ -100,6 +108,7 @@ test('the settings table holds exactly one row, with the flat shipping cost of 2
   await fresh.exec(STUB);
   await fresh.exec(first);
   await fresh.exec(second);
+  await fresh.exec(third);
   const all = async () => (await fresh.query('select shipping_cop from store_settings')).rows;
   expect(await all()).toEqual([{ shipping_cop: 20000 }]);
   for (const sql of [
@@ -133,7 +142,7 @@ test('clients cannot write orders or settings, nor read payment attempts', async
       'update orders set total_cop = 1',
       'delete from orders',
       'truncate orders cascade',
-      "insert into order_items values (gen_random_uuid(), 'x', 8, 'x', 1, 1)",
+      "insert into order_items values (gen_random_uuid(), 'x', 'x', '8', 'x', 1, 1)",
       'update order_items set unit_price_cop = 1',
       'delete from order_items',
       'select * from payment_attempts',
@@ -174,8 +183,8 @@ test('only order_status can be executed by clients', async () => {
 
 test('a user reads only their own orders and items, without internal columns', async () => {
   const mine = await order(1, [GLOBOS], {}, A);
-  await order(2, [line('conjunto-denim', 8, 1)], { email: 'bea@example.com' }, B);
-  await order(3, [line('conjunto-denim', 10, 1)]);
+  await order(2, [line('conjunto-denim', '8', 1)], { email: 'bea@example.com' }, B);
+  await order(3, [line('conjunto-denim', '10', 1)]);
   expect((await run('authenticated', 'select code from orders', A)).rows).toEqual([{ code: mine }]);
   expect((await run('authenticated', 'select product_id from order_items', A)).rows).toEqual([{ product_id: 'vestido-globos' }]);
   for (const column of ['needs_attention', 'attention_reason', 'idempotency_key', 'request_hash'])
@@ -184,9 +193,9 @@ test('a user reads only their own orders and items, without internal columns', a
 
 test('an order is priced by the server, keeps a snapshot, reserves stock and has an unguessable code', async () => {
   const code = await order(1, [
-    { ...line('vestido-globos', 8, 1), price: 1, name: 'x' },
-    line('conjunto-denim', 8, 1),
-    line('vestido-globos', 8, 2),
+    { ...line('vestido-globos', '8', 1), price: 1, name: 'x' },
+    line('conjunto-denim', '8', 1),
+    line('vestido-globos', '8', 2),
   ]);
   expect(code).toMatch(/^[0-9A-F]{16}$/);
   // Three dresses and a set: four units, each costs 10.000 less (sets count as dresses).
@@ -204,9 +213,9 @@ test('an order is priced by the server, keeps a snapshot, reserves stock and has
   });
   expect(await one(`select (reserved_until - created_at)::text as ttl, policy_accepted_at is not null as accepted from orders`))
     .toEqual({ ttl: '02:00:00', accepted: true });
-  expect(await rows('select product_id, size, name, quantity, list_price_cop, unit_price_cop from order_items order by product_id')).toEqual([
-    { product_id: 'conjunto-denim', size: 8, name: 'Conjunto Denim', quantity: 1, list_price_cop: 84900, unit_price_cop: 74900 },
-    { product_id: 'vestido-globos', size: 8, name: 'Vestido Globos', quantity: 3, list_price_cop: 79900, unit_price_cop: 69900 },
+  expect(await rows('select product_id, color, size, name, quantity, list_price_cop, unit_price_cop from order_items order by product_id')).toEqual([
+    { product_id: 'conjunto-denim', color: 'Azul', size: '8', name: 'Conjunto Denim', quantity: 1, list_price_cop: 84900, unit_price_cop: 74900 },
+    { product_id: 'vestido-globos', color: 'Rojo', size: '8', name: 'Vestido Globos', quantity: 3, list_price_cop: 79900, unit_price_cop: 69900 },
   ]);
   expect([await stock(), await stock('conjunto-denim')]).toEqual([2, 4]);
   expect(await order(2)).not.toBe(code);
@@ -222,19 +231,19 @@ test('free shipping is a configured cost', async () => {
   expect(await stored(await order())).toMatchObject({ shipping_cop: 0, total_cop: 159800 });
 });
 
-const ELEFANTITA = (size: number, quantity: number) => line('vestido-elefantita', size, quantity);
-const BALACA = (quantity: number) => line('balaca-rosa', 8, quantity);
+const ELEFANTITA = (size: string, quantity: number) => line('vestido-elefantita', size, quantity);
+const BALACA = (quantity: number) => line('balaca-rosa', '8', quantity);
 
 test.each<[string, number, ReturnType<typeof line>[]]>([
   ['two dresses', 0, [GLOBOS]],
-  ['two dresses of two models', 0, [line('vestido-globos', 8, 1), ELEFANTITA(0, 1)]],
+  ['two dresses of two models', 0, [line('vestido-globos', '8', 1), ELEFANTITA('0-6 meses', 1)]],
   ['two dresses and many accessories', 0, [GLOBOS, BALACA(5)]],
-  ['two dresses and a set (sets count as dresses)', 30000, [GLOBOS, line('conjunto-denim', 8, 1)]],
-  ['three sets', 30000, [line('conjunto-denim', 8, 3)]],
-  ['three units of one dress', 30000, [line('vestido-globos', 8, 3)]],
-  ['three dresses across models and sizes', 30000, [line('vestido-globos', 8, 1), line('vestido-globos', 10, 1), ELEFANTITA(0, 1)]],
-  ['three dresses and accessories', 30000, [line('vestido-globos', 8, 3), BALACA(2)]],
-  ['four dresses', 40000, [line('vestido-globos', 8, 2), ELEFANTITA(2, 2)]],
+  ['two dresses and a set (sets count as dresses)', 30000, [GLOBOS, line('conjunto-denim', '8', 1)]],
+  ['three sets', 30000, [line('conjunto-denim', '8', 3)]],
+  ['three units of one dress', 30000, [line('vestido-globos', '8', 3)]],
+  ['three dresses across models and sizes', 30000, [line('vestido-globos', '8', 1), line('vestido-globos', '10', 1), ELEFANTITA('0-6 meses', 1)]],
+  ['three dresses and accessories', 30000, [line('vestido-globos', '8', 3), BALACA(2)]],
+  ['four dresses', 40000, [line('vestido-globos', '8', 2), ELEFANTITA('6-12 meses', 2)]],
 ])('%s: the dress discount is %i', async (_, discount, lines) => {
   const code = await order(1, lines);
   const saved = await stored(code);
@@ -256,7 +265,7 @@ test.each<[string, number, ReturnType<typeof line>[]]>([
 
 test('the dress discount never takes a price below zero', async () => {
   await db.exec("update products set price_cop = 8000 where id = 'vestido-globos'");
-  const code = await order(1, [line('vestido-globos', 8, 3), BALACA(1)]);
+  const code = await order(1, [line('vestido-globos', '8', 3), BALACA(1)]);
   expect(await stored(code)).toMatchObject({ subtotal_cop: 24000 + 25000, discount_cop: 24000, total_cop: 25000 + 20000 });
   expect(await rows('select product_id, unit_price_cop from order_items order by product_id')).toEqual([
     { product_id: 'balaca-rosa', unit_price_cop: 25000 },
@@ -264,11 +273,11 @@ test('the dress discount never takes a price below zero', async () => {
   ]);
   // Nothing left to pay cannot become an order.
   await db.exec('update store_settings set shipping_cop = 0');
-  await rejects(() => order(2, [line('vestido-globos', 10, 3)]), 'nothing_to_pay');
+  await rejects(() => order(2, [line('vestido-globos', '10', 3)]), 'nothing_to_pay');
 });
 
 test('stored prices and totals cannot contradict each other', async () => {
-  const code = await order(1, [line('vestido-globos', 8, 3)]);
+  const code = await order(1, [line('vestido-globos', '8', 3)]);
   const before = await snapshot();
   for (const sql of [
     `update orders set discount_cop = -1 where code = '${code}'`,
@@ -284,14 +293,18 @@ test('stored prices and totals cannot contradict each other', async () => {
 test.each([
   ['no lines', []],
   ['not a list', { productId: 'vestido-globos' }],
-  ['zero units', [line('vestido-globos', 8, 0)]],
-  ['negative units', [line('vestido-globos', 8, -1)]],
-  ['eleven units', [line('vestido-globos', 8, 11)]],
-  ['eleven units across duplicates', [line('vestido-globos', 8, 6), line('vestido-globos', 8, 5)]],
-  ['a fraction', [line('vestido-globos', 8, 1.5)]],
-  ['text quantity', [{ productId: 'vestido-globos', size: 8, quantity: '1' }]],
-  ['missing size', [{ productId: 'vestido-globos', quantity: 1 }]],
-  ['too many lines', Array.from({ length: 21 }, () => line('vestido-globos', 8, 1))],
+  ['zero units', [line('vestido-globos', '8', 0)]],
+  ['negative units', [line('vestido-globos', '8', -1)]],
+  ['eleven units', [line('vestido-globos', '8', 11)]],
+  ['eleven units across duplicates', [line('vestido-globos', '8', 6), line('vestido-globos', '8', 5)]],
+  ['a fraction', [line('vestido-globos', '8', 1.5)]],
+  ['text quantity', [{ ...line('vestido-globos', '8', 1), quantity: '1' }]],
+  ['missing size', [{ productId: 'vestido-globos', color: 'Rojo', quantity: 1 }]],
+  ['a numeric size', [{ ...line('vestido-globos', '8', 1), size: 8 }]],
+  ['a size that does not exist', [line('vestido-globos', '3', 1)]],
+  ['missing color', [{ productId: 'vestido-globos', size: '8', quantity: 1 }]],
+  ['a color that is not text', [{ ...line('vestido-globos', '8', 1), color: 5 }]],
+  ['too many lines', Array.from({ length: 21 }, () => line('vestido-globos', '8', 1))],
 ])('lines with %s are rejected', async (_, lines) => {
   await rejects(() => order(1, lines), 'invalid_lines');
 });
@@ -315,27 +328,27 @@ test.each<[string, Record<string, unknown>]>([
 test('the database accepts every department the form offers', async () => {
   expect(DEPARTMENTS).toHaveLength(33);
   for (const [i, department] of DEPARTMENTS.entries())
-    await order(100 + i, [line('conjunto-denim', 8, 1)], { department, email: `d${i}@example.com`, phone: String(3000000100 + i) }).then(() => db.exec('update product_sizes set stock = 5'));
+    await order(100 + i, [line('conjunto-denim', '8', 1)], { department, email: `d${i}@example.com`, phone: String(3000000100 + i) }).then(() => db.exec('update product_variants set stock = 5'));
 });
 
 test('insufficient stock says what is left and takes nothing', async () => {
-  await db.exec("update product_sizes set stock = 1 where product_id = 'vestido-globos' and size = 8");
-  const lines = [line('conjunto-denim', 8, 1), GLOBOS];
+  await db.exec("update product_variants set stock = 1 where product_id = 'vestido-globos' and color = 'Rojo' and size = '8'");
+  const lines = [line('conjunto-denim', '8', 1), GLOBOS];
   const before = await snapshot();
   const error = await order(1, lines).catch((e) => e);
   expect(error.message).toBe('insufficient_stock');
-  expect(JSON.parse(error.details)).toEqual([{ productId: 'vestido-globos', size: 8, available: 1 }]);
+  expect(JSON.parse(error.details)).toEqual([{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 1 }]);
   expect(await snapshot()).toEqual(before);
-  for (const unknown of [line('no-existe', 8, 1), line('vestido-globos', 0, 1)])
+  for (const unknown of [line('no-existe', '8', 1), line('vestido-globos', '0-6 meses', 1)])
     await rejects(() => order(2, [unknown]), 'insufficient_stock');
   await db.exec("update products set active = false where id = 'vestido-globos'");
-  await rejects(() => order(3, [line('vestido-globos', 8, 1)]), 'insufficient_stock');
+  await rejects(() => order(3, [line('vestido-globos', '8', 1)]), 'insufficient_stock');
 });
 
 test('the last unit can be bought once', async () => {
-  await db.exec("update product_sizes set stock = 1 where product_id = 'vestido-globos' and size = 8");
-  await order(1, [line('vestido-globos', 8, 1)]);
-  await rejects(() => order(2, [line('vestido-globos', 8, 1)], { email: 'bea@example.com' }), 'insufficient_stock');
+  await db.exec("update product_variants set stock = 1 where product_id = 'vestido-globos' and color = 'Rojo' and size = '8'");
+  await order(1, [line('vestido-globos', '8', 1)]);
+  await rejects(() => order(2, [line('vestido-globos', '8', 1)], { email: 'bea@example.com' }), 'insufficient_stock');
   expect(await stock()).toBe(0);
 });
 
@@ -344,7 +357,7 @@ test('a repeated submission returns the same order without reserving again', asy
   const before = await snapshot();
   // Stock, price and shipping may have changed since; the order already exists.
   await db.exec('update store_settings set shipping_cop = null');
-  expect(await order(1, [line('vestido-globos', 8, 1), line('vestido-globos', 8, 1)])).toBe(code);
+  expect(await order(1, [line('vestido-globos', '8', 1), line('vestido-globos', '8', 1)])).toBe(code);
   await db.exec('update store_settings set shipping_cop = 20000');
   expect(await order(1, [GLOBOS], { email: 'ANA@example.com ' })).toBe(code);
   expect(await snapshot()).toEqual(before);
@@ -355,13 +368,13 @@ test("an idempotency value does not give away another buyer's order", async () =
   for (const [lines, buyer] of [
     [[GLOBOS], { email: 'eve@example.com' }],
     [[GLOBOS], { address: 'Otra 123' }],
-    [[line('vestido-globos', 8, 1)], {}],
+    [[line('vestido-globos', '8', 1)], {}],
   ] as const)
     await rejects(() => order(1, lines, buyer), /^idempotency_conflict$/);
 });
 
 test('expired unpaid reservations are released before reserving, once', async () => {
-  await db.exec("update product_sizes set stock = 2 where product_id = 'vestido-globos' and size = 8");
+  await db.exec("update product_variants set stock = 2 where product_id = 'vestido-globos' and color = 'Rojo' and size = '8'");
   const old = await order(1);
   await expire(old);
   const next = await order(2, [GLOBOS], { email: 'bea@example.com' });
@@ -527,11 +540,11 @@ test('a payment approved after the release takes stock again', async () => {
 });
 
 test('a payment approved after the release with no stock left is kept and flagged', async () => {
-  await db.exec("update product_sizes set stock = 2 where product_id = 'vestido-globos' and size = 8");
-  const code = await order(1, [GLOBOS, line('conjunto-denim', 8, 1)]);
+  await db.exec("update product_variants set stock = 2 where product_id = 'vestido-globos' and color = 'Rojo' and size = '8'");
+  const code = await order(1, [GLOBOS, line('conjunto-denim', '8', 1)]);
   const a = await attempt(code);
   await expire(code);
-  await order(2, [line('vestido-globos', 8, 1)], { email: 'bea@example.com' });
+  await order(2, [line('vestido-globos', '8', 1)], { email: 'bea@example.com' });
   expect(await apply('t1', 'APPROVED', a)).toBe('flagged');
   expect(await stored(code)).toMatchObject({ payment_status: 'paid', stock_state: 'released', needs_attention: true });
   // Nothing is taken partially.
@@ -554,7 +567,7 @@ test('order_status needs both code and email and hides private data', async () =
       createdAt: expect.any(String),
       carrier: 'Servi',
       trackingNumber: 'G1',
-      items: [{ name: 'Vestido Globos', size: 8, quantity: 2, listPrice: 79900, unitPrice: 79900 }],
+      items: [{ name: 'Vestido Globos', color: 'Rojo', size: '8', quantity: 2, listPrice: 79900, unitPrice: 79900 }],
     });
     expect(await status(role, code, 'eve@example.com')).toBeNull();
     expect(await status(role, '0000000000000000', BUYER.email)).toBeNull();
@@ -564,15 +577,15 @@ test('order_status needs both code and email and hides private data', async () =
 });
 
 test('order_status shows the dress discount per item', async () => {
-  const code = await order(1, [line('vestido-globos', 8, 3), BALACA(1)]);
+  const code = await order(1, [line('vestido-globos', '8', 3), BALACA(1)]);
   expect(await status('anon', code, BUYER.email)).toMatchObject({
     subtotal: 3 * 79900 + 25000,
     discount: 30000,
     shipping: 20000,
     total: 3 * 69900 + 25000 + 20000,
     items: [
-      { name: 'Balaca Rosa', size: 8, quantity: 1, listPrice: 25000, unitPrice: 25000 },
-      { name: 'Vestido Globos', size: 8, quantity: 3, listPrice: 79900, unitPrice: 69900 },
+      { name: 'Balaca Rosa', color: 'Rosado', size: '8', quantity: 1, listPrice: 25000, unitPrice: 25000 },
+      { name: 'Vestido Globos', color: 'Rojo', size: '8', quantity: 3, listPrice: 79900, unitPrice: 69900 },
     ],
   });
 });
@@ -608,7 +621,7 @@ test('S16a: a payment link never outlives the stock reservation', async () => {
     .toEqual({ inside: true });
 });
 
-const SMALL = [line('vestido-globos', 8, 1)];
+const SMALL = [line('vestido-globos', '8', 1)];
 
 test.each<[string, (n: number) => Record<string, string>]>([
   ['email', (n) => ({ phone: `300000000${n}` })],
@@ -645,11 +658,45 @@ test('S16b: submissions for one email or phone wait for each other', async () =>
 });
 
 test('S16b: email case and space variants, and a phone on its own, share the limit of 3', async () => {
-  const one_ = [line('vestido-globos', 8, 1)];
+  const one_ = [line('vestido-globos', '8', 1)];
   const emails = ['  Ana@Example.com ', 'ANA@EXAMPLE.COM', 'ana@example.com'];
   for (const [i, email] of emails.entries()) await order(i + 1, one_, { email, phone: `300000000${i}` });
   await rejects(() => order(4, one_, { email: ' aNa@example.COM', phone: '3000000009' }), /^too_many_open_orders$/);
-  for (const n of [5, 6, 7]) await order(n, [line('conjunto-denim', 8, 1)], { email: `q${n}@example.com`, phone: '3111111111' });
+  for (const n of [5, 6, 7]) await order(n, [line('conjunto-denim', '8', 1)], { email: `q${n}@example.com`, phone: '3111111111' });
   await rejects(() => order(8, one_, { email: 'q8@example.com', phone: '3111111111' }), /^too_many_open_orders$/);
   expect([await stock(), await stock('conjunto-denim')]).toEqual([2, 2]);
+});
+
+test('S17: two colors of a dress and size are two lines, each with its own stock, released to the right one', async () => {
+  const lines = [line('vestido-globos', '8', 1), line('vestido-globos', '8', 2, 'Azul'), line('vestido-globos', '8', 1, 'Azul')];
+  const code = await order(1, lines);
+  expect(await rows('select color, size, quantity from order_items order by color')).toEqual([
+    { color: 'Azul', size: '8', quantity: 3 },
+    { color: 'Rojo', size: '8', quantity: 1 },
+  ]);
+  const left = async () => [await stock(), await stock('vestido-globos', '8', 'Azul'), await stock('vestido-globos', '8', 'Fucsia')];
+  expect(await left()).toEqual([4, 2, 5]);
+  expect(await status('anon', code, BUYER.email)).toMatchObject({
+    items: [{ color: 'Azul', size: '8', quantity: 3 }, { color: 'Rojo', size: '8', quantity: 1 }],
+  });
+  await expire(code);
+  await call('release_expired_reservations', {});
+  expect(await left()).toEqual([5, 5, 5]);
+});
+
+test('S17: a color the product does not have has nothing available', async () => {
+  const before = await snapshot();
+  const error = await order(1, [line('vestido-globos', '8', 1, 'Verde')]).catch((e) => e);
+  expect(error.message).toBe('insufficient_stock');
+  expect(JSON.parse(error.details)).toEqual([{ productId: 'vestido-globos', color: 'Verde', size: '8', available: 0 }]);
+  expect(await snapshot()).toEqual(before);
+});
+
+test('S17: a late approval takes stock again from the ordered color only', async () => {
+  const code = await order(1, [line('vestido-globos', '8', 2, 'Azul')]);
+  const a = await attempt(code);
+  await expire(code);
+  await call('release_expired_reservations', {});
+  expect(await apply('t1', 'APPROVED', a)).toBe('applied');
+  expect([await stock(), await stock('vestido-globos', '8', 'Azul')]).toEqual([5, 3]);
 });

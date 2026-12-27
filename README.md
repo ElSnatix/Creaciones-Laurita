@@ -25,7 +25,9 @@ starting with `VITE_`, the service-role credential.
 
 Project setup:
 
-1. Run `supabase/migrations/0001_catalog_and_accounts.sql`, then `supabase/seed.sql` (SQL editor or CLI).
+1. Run `supabase/migrations/0001_catalog_and_accounts.sql`, then
+   `supabase/migrations/0002_colors_and_variants.sql`, then `supabase/seed.sql` (SQL editor or CLI).
+   0002 deletes saved bags and the old per-size stock; products and favorites stay.
 2. Authentication, Email provider: keep **Confirm email** on and set the minimum password length to **6** and Password Requirements to **lowercase, uppercase letters, digits and symbols** (the sign-up form shows and checks the same rules).
 3. Authentication, URL configuration: set the site URL and allow `<site>/cuenta` as a redirect URL
    (confirmation and password recovery links return there).
@@ -39,11 +41,32 @@ for Supabase's `auth` schema and roles.
 
 Email links use the PKCE flow: a password recovery link must be opened in the same browser that asked for it.
 
+## Inventory
+
+The owner manages stock in the Supabase table editor, in three tables:
+
+- `products`: one row per reference (name, category, audience, price, `active`).
+- `product_colors`: the colors of each reference (`name`, `swatch` as `#rrggbb`, `image`,
+  `image_alt`, `image_is_sample`, `sort_order`). The first color is the one the catalogue shows.
+- `product_variants`: the stock, one row per reference, color and size.
+
+To add a color, insert its row in `product_colors` (put the photo in `public/products`, set
+`image_is_sample` to false for a real photo), then one row in `product_variants` per size with its
+`stock`. A product without colors is not shown in the store.
+
+Valid sizes, written exactly like this:
+
+- Audience `Bebé`: `0-6 meses`, `6-12 meses`, `12-18 meses`, `18-24 meses`, `24-36 meses`.
+- Audience `Niña` and category `Conjuntos`: `4`, `6`, `8`, `10`, `12`, `14`, `16`.
+
+The database rejects a size that does not fit the product. Do not rename or delete a color while
+orders for it are unpaid: their reserved units could not be returned.
+
 ## Checkout and payments (Wompi)
 
 The shopper fills in their details at `/comprar` and pays on Wompi Web Checkout; card data never
 reaches this store. The server prices every order from its own catalogue (the browser sends only
-product, size and quantity), reserves the stock for two hours and signs a Wompi link that expires
+product, color, size and quantity), reserves the stock for two hours and signs a Wompi link that expires
 in 30 minutes, or when the reservation ends if that is sooner. One email or phone can hold at most
 3 open unpaid orders at a time. That limit does not stop someone who changes both on every order:
 add a challenge or a per-client limit before launch.
@@ -55,7 +78,7 @@ checkout. Wompi returns the shopper to `/pedido/<code>`, which only shows what t
 recorded: a payment counts only when Wompi's signed event arrives and the transaction read back
 from the Wompi API matches the order's amount and currency.
 
-Pricing rules (in `create_order`, `supabase/migrations/0002_orders_and_payments.sql`; the bag shows
+Pricing rules (in `create_order`, `supabase/migrations/0003_orders_and_payments.sql`; the bag shows
 the same with `src/lib/pricing.ts`, and `src/db/orders.test.ts` keeps both equal):
 
 - Shipping: one flat cost per order in `public.store_settings` (set to COP 20,000 by the migration).
@@ -67,7 +90,7 @@ the same with `src/lib/pricing.ts`, and `src/db/orders.test.ts` keeps both equal
 
 Setup, once the Wompi account exists:
 
-1. Run `supabase/migrations/0002_orders_and_payments.sql` after 0001. Where `pg_cron` is available it
+1. Run `supabase/migrations/0003_orders_and_payments.sql` after 0002. Where `pg_cron` is available it
    schedules the release of unpaid reservations every 5 minutes; without it they are released when
    the next order is placed.
 2. Deploy the two Edge Functions without the platform JWT check (create-order accepts guests and

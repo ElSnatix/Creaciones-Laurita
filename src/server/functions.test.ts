@@ -2,7 +2,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import { expect, test, vi } from 'vitest';
 import first from '../../supabase/migrations/0001_catalog_and_accounts.sql?raw';
-import second from '../../supabase/migrations/0002_orders_and_payments.sql?raw';
+import second from '../../supabase/migrations/0002_colors_and_variants.sql?raw';
+import third from '../../supabase/migrations/0003_orders_and_payments.sql?raw';
 import seed from '../../supabase/seed.sql?raw';
 import { handleCreateOrder } from '../../supabase/functions/_shared/createOrder.ts';
 import { eventChecksum, integritySignature, sha256Hex, timingSafeEqual } from '../../supabase/functions/_shared/signature.ts';
@@ -25,7 +26,7 @@ const BUYER = {
 const ORDER = {
   idempotencyKey: '11111111-1111-4111-8111-000000000001',
   buyer: BUYER,
-  lines: [{ productId: 'vestido-globos', size: 8, quantity: 1 }],
+  lines: [{ productId: 'vestido-globos', color: 'Rojo', size: '8', quantity: 1 }],
 };
 const ATTEMPT = {
   code: 'ABCDEF0123456789', reference: 'ABCDEF0123456789-1', amount_cents: 9190000,
@@ -198,7 +199,7 @@ test.each([
   ['invalid_lines', 400],
 ])('the database refusal %s is passed on', async (message, status) => {
   const deps = createDeps();
-  const lines = [{ productId: 'vestido-globos', size: 8, available: 0 }];
+  const lines = [{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 0 }];
   deps.rpc.mockResolvedValue({ data: null, error: { message, details: JSON.stringify(lines) } });
   expect(await answer(await handleCreateOrder(post(ORDER), deps))).toEqual({
     status,
@@ -358,10 +359,11 @@ test('both functions work against the real database functions', async () => {
   await db.exec(STUB);
   await db.exec(first);
   await db.exec(second);
+  await db.exec(third);
   await db.exec(seed);
   const rpc = serviceRpc(db);
   // Three dresses with the seeded 20.000 shipping: each dress 10.000 less, shipping unchanged.
-  const lines = [{ productId: 'vestido-globos', size: 8, quantity: 2 }, { productId: 'vestido-elefantita', size: 0, quantity: 1 }];
+  const lines = [{ productId: 'vestido-globos', color: 'Rojo', size: '8', quantity: 2 }, { productId: 'vestido-elefantita', color: 'Rojo', size: '0-6 meses', quantity: 1 }];
   const created = await answer(await handleCreateOrder(post({ ...ORDER, lines }), { ...createDeps(), rpc }));
   expect(created.status).toBe(200);
   expect(created.body.totalCop).toBe(2 * 69900 + 79900 + 20000);
