@@ -1,3 +1,4 @@
+import type { Buyer } from '../../supabase/functions/_shared/checkout.ts';
 import type { BagLine } from './bag';
 import type { Product } from './catalog';
 import type { Saved } from './saved';
@@ -10,6 +11,34 @@ export type AuthUser = { id: string; email: string };
  */
 export type AuthState = { user: AuthUser | null; recovery: boolean; signedOut?: boolean };
 export type LineKey = Pick<BagLine, 'productId' | 'size'>;
+
+/** The client sends only products, sizes and quantities: the server prices everything. */
+export type CheckoutRequest = { idempotencyKey: string; buyer: Buyer; lines: BagLine[] };
+/** `checkoutUrl` is the signed Wompi Web Checkout link; `totalCop` is what the server charges. */
+export type Checkout = { code: string; checkoutUrl: string; totalCop: number };
+export type OrderStatus = {
+  code: string;
+  paymentStatus: 'pending' | 'paid' | 'declined' | 'voided';
+  fulfilmentStatus: 'new' | 'preparing' | 'shipped' | 'delivered' | 'cancelled';
+  /** Unpaid and past its reservation: it can no longer be paid. */
+  expired: boolean;
+  subtotal: number;
+  discount: number;
+  shipping: number;
+  total: number;
+  createdAt: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  items: { name: string; size: number; quantity: number; listPrice: number; unitPrice: number }[];
+};
+export type ShortLine = LineKey & { available: number };
+
+/** Why the server did not create the order or the payment; `server_error` covers anything unexpected. */
+export class CheckoutError extends Error {
+  constructor(readonly reason: string, readonly lines: ShortLine[] = []) {
+    super(reason);
+  }
+}
 
 /** Everything the store needs from the server. Every method rejects on failure. */
 export type Backend = {
@@ -27,4 +56,12 @@ export type Backend = {
   removeFavorites(userId: string, productIds: string[]): Promise<void>;
   saveBagLines(userId: string, lines: BagLine[]): Promise<void>;
   removeBagLines(userId: string, lines: LineKey[]): Promise<void>;
+  /** The flat shipping cost per order, or null while the store has none. */
+  loadShipping(): Promise<number | null>;
+  /** Creates the order (reserving stock) and its first Wompi link. Rejects with CheckoutError. */
+  createOrder(request: CheckoutRequest): Promise<Checkout>;
+  /** A new Wompi link for an unpaid order. Rejects with CheckoutError. */
+  retryPayment(code: string, email: string): Promise<Checkout>;
+  /** Null when no order has this code and email. */
+  loadOrder(code: string, email: string): Promise<OrderStatus | null>;
 };

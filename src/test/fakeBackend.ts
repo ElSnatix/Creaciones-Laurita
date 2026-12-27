@@ -1,10 +1,40 @@
 import { vi } from 'vitest';
-import type { AuthState, Backend, Saved } from '../lib/backend';
+import type { AuthState, Backend, Checkout, CheckoutRequest, OrderStatus, Saved } from '../lib/backend';
 import { SAMPLE_PRODUCTS } from '../lib/catalog';
+import { priceLines } from '../lib/pricing';
 
 export const ANA = { id: 'ana', email: 'ana@example.com' };
 export const BEA = { id: 'bea', email: 'bea@example.com' };
 export const PASSWORD = 'clave-segura';
+
+export const SHIPPING = 20000;
+export const CHECKOUT: Checkout = {
+  code: 'ABCDEF0123456789',
+  checkoutUrl: 'https://checkout.wompi.co/p/?reference=ABCDEF0123456789-1',
+  totalCop: 99900,
+};
+
+/** What the server would charge for these lines of the example catalogue, with the flat shipping. */
+export const serverTotal = (lines: CheckoutRequest['lines']) =>
+  priceLines(lines.map((l) => ({ product: SAMPLE_PRODUCTS.find((p) => p.id === l.productId)!, quantity: l.quantity })), SHIPPING)
+    .total!;
+
+/** One Vestido Globos plus 20.000 of shipping. */
+export const orderStatus = (over: Partial<OrderStatus> = {}): OrderStatus => ({
+  code: CHECKOUT.code,
+  paymentStatus: 'pending',
+  fulfilmentStatus: 'new',
+  expired: false,
+  subtotal: 79900,
+  discount: 0,
+  shipping: SHIPPING,
+  total: 99900,
+  createdAt: '2030-01-01T10:00:00Z',
+  carrier: null,
+  trackingNumber: null,
+  items: [{ name: 'Vestido Globos', size: 8, quantity: 1, listPrice: 79900, unitPrice: 79900 }],
+  ...over,
+});
 
 export function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -28,6 +58,10 @@ export function fakeBackend(accounts: Record<string, Saved> = {}, signedIn: Auth
   };
   const backend = {
     loadProducts: vi.fn(async () => SAMPLE_PRODUCTS),
+    loadShipping: vi.fn(async (): Promise<number | null> => SHIPPING),
+    createOrder: vi.fn(async (request: CheckoutRequest): Promise<Checkout> => ({ ...CHECKOUT, totalCop: serverTotal(request.lines) })),
+    retryPayment: vi.fn(async (_code: string, _email: string): Promise<Checkout> => CHECKOUT),
+    loadOrder: vi.fn(async (_code: string, _email: string): Promise<OrderStatus | null> => orderStatus()),
     subscribeAuth: (listener: (s: AuthState) => void) => {
       listeners.add(listener);
       listener(state);

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { supabaseBackend } from './supabase';
 
 const answering = (error: unknown) =>
@@ -48,4 +48,35 @@ test('connection failures and rejected credentials are reported', async () => {
   await expect(answering(bad).signIn('a@example.com', 'x')).rejects.toBe(bad);
   const weak = { code: 'weak_password' };
   await expect(answering(weak).signUp('a@example.com', 'clave-segura')).rejects.toBe(weak);
+});
+
+test('checkout calls go to the functions and report why they were refused', async () => {
+  const invoke = vi.fn(async (): Promise<unknown> => ({ data: { code: 'C', checkoutUrl: 'u', totalCop: 1 }, error: null }));
+  const backend = supabaseBackend({ auth: { onAuthStateChange: () => {} }, functions: { invoke } } as unknown as SupabaseClient);
+  const request = { idempotencyKey: 'k', buyer: {} as never, lines: [] };
+  expect(await backend.createOrder(request)).toEqual({ code: 'C', checkoutUrl: 'u', totalCop: 1 });
+  expect(invoke).toHaveBeenLastCalledWith('create-order', { body: request });
+  await backend.retryPayment('C', 'a@example.com');
+  expect(invoke).toHaveBeenLastCalledWith('create-order', { body: { code: 'C', email: 'a@example.com' } });
+  const lines = [{ productId: 'p', size: 8, available: 0 }];
+  const context = new Response(JSON.stringify({ error: 'insufficient_stock', lines }), { status: 409 });
+  invoke.mockResolvedValue({ data: null, error: { context } });
+  await expect(backend.createOrder(request)).rejects.toMatchObject({ reason: 'insufficient_stock', lines });
+  invoke.mockResolvedValue({ data: null, error: { context: new TypeError('offline') } });
+  await expect(backend.createOrder(request)).rejects.toMatchObject({ reason: 'server_error', lines: [] });
+});
+
+test('shipping cost and order status are read from the database', async () => {
+  const single = vi.fn(async () => ({ data: { shipping_cop: null }, error: null }));
+  const rpc = vi.fn(async (): Promise<unknown> => ({ data: null, error: null }));
+  const backend = supabaseBackend({
+    auth: { onAuthStateChange: () => {} },
+    from: () => ({ select: () => ({ single }) }),
+    rpc,
+  } as unknown as SupabaseClient);
+  expect(await backend.loadShipping()).toBeNull();
+  expect(await backend.loadOrder('C', 'a@example.com')).toBeNull();
+  expect(rpc).toHaveBeenCalledWith('order_status', { p_code: 'C', p_email: 'a@example.com' });
+  rpc.mockResolvedValue({ data: null, error: { code: 'X' } });
+  await expect(backend.loadOrder('C', 'a@example.com')).rejects.toEqual({ code: 'X' });
 });

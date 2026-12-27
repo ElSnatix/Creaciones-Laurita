@@ -1,0 +1,208 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router';
+import { isEmail } from '../../supabase/functions/_shared/checkout.ts';
+import { PriceRows } from '../components/PriceSummary';
+import { CheckoutError, type OrderStatus } from '../lib/backend';
+import { cop, whatsappUrl } from '../lib/format';
+import { leaveTo } from '../lib/navigate';
+import { isWompiCheckout } from '../lib/wompi';
+import { useShop } from '../state/shop';
+import { ComingSoon } from './Messages';
+
+/** Loads of a pending order, five seconds apart, before waiting for the shopper to ask. */
+const MAX_CHECKS = 10;
+const CHECK_EVERY_MS = 5000;
+const STORED = 'laurita.order';
+
+function storedEmail(code: string): string | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(STORED) ?? 'null');
+    return value?.code === code && typeof value.email === 'string' ? value.email : null;
+  } catch {
+    return null;
+  }
+}
+
+function remember(code: string, email: string) {
+  try {
+    sessionStorage.setItem(STORED, JSON.stringify({ code, email }));
+  } catch {
+    // Without storage the email is asked again next time.
+  }
+}
+
+type Lookup =
+  | { kind: 'ask' | 'loading' | 'not_found' | 'error' }
+  | { kind: 'ready'; order: OrderStatus };
+
+const waiting = (o: OrderStatus) => o.paymentStatus === 'pending' && !o.expired;
+
+function outcome(order: OrderStatus): { title: string; text: string } {
+  if (order.paymentStatus === 'paid')
+    return { title: 'Pago aprobado', text: 'Recibimos tu pago. Te avisaremos cuando enviemos tu pedido.' };
+  if (order.paymentStatus === 'voided')
+    return { title: 'El pago fue anulado', text: 'Escríbenos por WhatsApp y revisamos tu pedido.' };
+  if (order.expired)
+    return {
+      title: 'El pedido venció',
+      text: 'Pasaron dos horas sin un pago aprobado y liberamos los productos. Si pagaste, escríbenos por WhatsApp.',
+    };
+  if (order.paymentStatus === 'declined')
+    return { title: 'El pago no se aprobó', text: 'Tu pedido sigue reservado por un tiempo. Puedes intentar pagar de nuevo.' };
+  return {
+    title: 'Estamos confirmando tu pago',
+    text: 'Wompi nos confirma el resultado directamente; esta página se actualiza sola.',
+  };
+}
+
+/**
+ * Where Wompi sends the shopper back. The address it adds is never trusted: the status shown is
+ * what the server recorded from Wompi's own events.
+ */
+export function Order() {
+  const { code = '' } = useParams();
+  const { backend } = useShop();
+  const [email, setEmail] = useState<string | null>(() => storedEmail(code));
+  const [lookup, setLookup] = useState<Lookup>({ kind: email ? 'loading' : 'ask' });
+  const [reload, setReload] = useState(0);
+  const [checks, setChecks] = useState(0);
+  const [formError, setFormError] = useState('');
+  const [retryError, setRetryError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const busy = useRef(false);
+
+  useEffect(() => {
+    if (!backend || !email) return;
+    let live = true;
+    backend.loadOrder(code, email).then(
+      (order) => {
+        if (!live) return;
+        if (!order) return setLookup({ kind: 'not_found' });
+        remember(code, email);
+        setLookup({ kind: 'ready', order });
+      },
+      () => live && setLookup({ kind: 'error' }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [backend, code, email, reload]);
+
+  const polling = lookup.kind === 'ready' && waiting(lookup.order) && checks < MAX_CHECKS - 1;
+  useEffect(() => {
+    if (!polling) return;
+    const timer = setTimeout(() => {
+      setChecks((n) => n + 1);
+      setReload((n) => n + 1);
+    }, CHECK_EVERY_MS);
+    return () => clearTimeout(timer);
+  }, [lookup, polling]);
+
+  if (!backend) return <ComingSoon title="Tu pedido" />;
+
+  function ask(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const value = String(new FormData(e.currentTarget).get('email') ?? '').trim().toLowerCase();
+    if (!isEmail(value)) return setFormError('Escribe un correo válido.');
+    setFormError('');
+    setLookup({ kind: 'loading' });
+    setEmail(value);
+    setReload((n) => n + 1);
+  }
+
+  async function payAgain() {
+    if (busy.current || !email) return;
+    busy.current = true;
+    setRetrying(true);
+    setRetryError('');
+    try {
+      const result = await backend!.retryPayment(code, email);
+      if (!isWompiCheckout(result.checkoutUrl)) throw new CheckoutError('wompi_link');
+      leaveTo(result.checkoutUrl);
+    } catch (error) {
+      const reason = error instanceof CheckoutError ? error.reason : 'server_error';
+      if (['already_paid', 'order_expired', 'not_payable'].includes(reason)) setReload((n) => n + 1);
+      setRetryError('No pudimos abrir el pago. Intenta de nuevo en un momento.');
+    } finally {
+      busy.current = false;
+      setRetrying(false);
+    }
+  }
+
+  if (lookup.kind === 'ask' || lookup.kind === 'not_found')
+    return (
+      <div className="wrap page account">
+        <h1>Tu pedido {code}</h1>
+        <p>Escribe el correo con el que hiciste la compra para ver el pedido.</p>
+        {lookup.kind === 'not_found' && <p className="error" role="alert">No encontramos un pedido con ese código y ese correo.</p>}
+        <form className="account-form" onSubmit={ask} noValidate>
+          <div className="field">
+            <label htmlFor="order-email">Correo</label>
+            <input id="order-email" name="email" type="email" autoComplete="email" inputMode="email" required
+              aria-invalid={formError ? true : undefined} aria-describedby={formError ? 'order-email-error' : undefined} />
+            {formError && <p id="order-email-error" className="error">{formError}</p>}
+          </div>
+          <button className="btn">Ver mi pedido</button>
+        </form>
+      </div>
+    );
+
+  if (lookup.kind === 'loading')
+    return <div className="wrap page"><div className="empty" role="status"><p>Consultando tu pedido…</p></div></div>;
+
+  if (lookup.kind !== 'ready')
+    return (
+      <div className="wrap page">
+        <div className="empty" role="alert">
+          <p>No pudimos consultar tu pedido.</p>
+          <button className="btn" onClick={() => setReload((n) => n + 1)}>Reintentar</button>
+        </div>
+      </div>
+    );
+
+  const { order } = lookup;
+  const { title, text } = outcome(order);
+  const pendingDone = waiting(order) && !polling;
+  const canRetry = (order.paymentStatus === 'declined' && !order.expired) || pendingDone;
+
+  return (
+    <div className="wrap page">
+      <div className="checkout">
+        <div className="account">
+          <h1>{title}</h1>
+          <p>{text}</p>
+          <p className="note">Pedido {order.code}. Guarda este código y tu correo para consultarlo.</p>
+          {pendingDone && (
+            <>
+              <p className="note">Si ya pagaste, no pagues de nuevo: la confirmación puede tardar unos minutos.</p>
+              <button className="btn alt" onClick={() => setReload((n) => n + 1)}>Actualizar</button>
+            </>
+          )}
+          {canRetry && (
+            <button className="btn" disabled={retrying} onClick={payAgain}>
+              {retrying ? 'Un momento…' : 'Intentar pagar de nuevo'}
+            </button>
+          )}
+          {retryError && <p className="error" role="alert">{retryError}</p>}
+          {(order.paymentStatus === 'voided' || order.expired) && (
+            <a className="btn alt" href={whatsappUrl(`Hola, tengo una pregunta sobre mi pedido ${order.code}.`)} target="_blank" rel="noreferrer">
+              Escribir por WhatsApp
+            </a>
+          )}
+          <Link className="link" to="/" viewTransition>Seguir comprando</Link>
+        </div>
+        <section className="summary" aria-label="Resumen">
+          <ul className="summary-lines">
+            {order.items.map((i) => (
+              <li key={`${i.name}-${i.size}`}>
+                <span>{`${i.quantity} x ${i.name}, talla ${i.size}`}</span>
+                <span>{cop(i.unitPrice * i.quantity)}</span>
+              </li>
+            ))}
+          </ul>
+          <PriceRows subtotal={order.subtotal} discount={order.discount} shipping={order.shipping} total={order.total} />
+        </section>
+      </div>
+    </div>
+  );
+}

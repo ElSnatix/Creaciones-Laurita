@@ -38,3 +38,57 @@ The database rules are tested locally with PGlite (`src/db/schema.test.ts`), wit
 for Supabase's `auth` schema and roles.
 
 Email links use the PKCE flow: a password recovery link must be opened in the same browser that asked for it.
+
+## Checkout and payments (Wompi)
+
+The shopper fills in their details at `/comprar` and pays on Wompi Web Checkout; card data never
+reaches this store. The server prices every order from its own catalogue (the browser sends only
+product, size and quantity), reserves the stock for two hours and signs a Wompi link that expires
+in 30 minutes. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
+recorded: a payment counts only when Wompi's signed event arrives and the transaction read back
+from the Wompi API matches the order's amount and currency.
+
+Pricing rules (in `create_order`, `supabase/migrations/0002_orders_and_payments.sql`; the bag shows
+the same with `src/lib/pricing.ts`, and `src/db/orders.test.ts` keeps both equal):
+
+- Shipping: one flat cost per order in `public.store_settings` (set to COP 20,000 by the migration).
+  Change it with `update public.store_settings set shipping_cop = <pesos>;`. Setting it to `null`
+  stops online orders and the checkout offers WhatsApp instead.
+- Dress discount: with 3 or more dress units in one order (any model or size), each dress unit costs
+  COP 10,000 less, never below zero. Accessories and sets neither count nor get it; shipping is not
+  discounted.
+
+Setup, once the Wompi account exists:
+
+1. Run `supabase/migrations/0002_orders_and_payments.sql` after 0001. Where `pg_cron` is available it
+   schedules the release of unpaid reservations every 5 minutes; without it they are released when
+   the next order is placed.
+2. Deploy the two Edge Functions without the platform JWT check (create-order accepts guests and
+   verifies a signed-in user's token itself; Wompi sends no token, the event checksum authenticates it):
+   `supabase functions deploy create-order --no-verify-jwt` and
+   `supabase functions deploy wompi-events --no-verify-jwt`.
+3. Set these Edge Function secrets (names only here; values come from the Wompi dashboard,
+   Desarrolladores section, and never go in the repository or in any `VITE_` variable):
+
+   | Secret | Meaning |
+   | --- | --- |
+   | `WOMPI_PUBLIC_KEY` | Public key, `pub_test_...` (sandbox) or `pub_prod_...` (production); it also selects the Wompi API |
+   | `WOMPI_INTEGRITY_SECRET` | Integrity secret, signs the checkout link |
+   | `WOMPI_EVENTS_SECRET` | Events secret, verifies the event checksum |
+   | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`) |
+   | `ALLOWED_ORIGINS` | Comma-separated origins allowed to call create-order (the store's web addresses) |
+
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided to Edge Functions by Supabase. If any
+   secret is missing both functions refuse to work (answer 500) instead of guessing.
+4. In the Wompi dashboard set the events URL to
+   `https://<project-ref>.supabase.co/functions/v1/wompi-events`, for sandbox and for production.
+   Wompi retries any answer other than 200 (after 30 minutes, 3 hours and 24 hours).
+5. Test the whole flow with sandbox keys before switching to production keys.
+
+Orders that need the owner's attention (a different amount or currency, a second approved payment,
+a voided payment, or a payment approved after the stock was released with nothing left) are marked
+`needs_attention` with the reason in `attention_reason` on `public.orders`; money received is never
+ignored. Check them in the Supabase table editor until an owner screen exists.
+
+The Wompi logic lives in `supabase/functions/_shared` without Deno-only code, so Vitest covers it
+(`src/server/functions.test.ts`), including against the real database functions in PGlite.

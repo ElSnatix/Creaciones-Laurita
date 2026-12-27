@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { AuthState, Backend } from './backend';
+import { CheckoutError, type AuthState, type Backend, type Checkout, type OrderStatus } from './backend';
 import type { Product } from './catalog';
 
 type Failure = { code?: string; name?: string };
@@ -25,6 +25,17 @@ export function supabaseBackend(client: SupabaseClient): Backend {
   });
 
   const page = () => `${window.location.origin}/cuenta`;
+
+  /** Calls create-order; a refusal becomes a CheckoutError with the server's reason. */
+  async function checkout(body: Record<string, unknown>): Promise<Checkout> {
+    const { data, error } = await client.functions.invoke('create-order', { body });
+    if (!error) return data as Checkout;
+    const context = (error as { context?: unknown }).context;
+    const answer = context instanceof Response ? await context.json().catch(() => null) : null;
+    if (typeof answer?.error === 'string' && answer.error !== 'server_error')
+      throw new CheckoutError(answer.error, Array.isArray(answer.lines) ? answer.lines : []);
+    throw new CheckoutError('server_error');
+  }
 
   return {
     async loadProducts() {
@@ -102,6 +113,16 @@ export function supabaseBackend(client: SupabaseClient): Backend {
     async removeBagLines(userId, lines) {
       for (const l of lines)
         check(await client.from('bag_items').delete().eq('user_id', userId).eq('product_id', l.productId).eq('size', l.size));
+    },
+    async loadShipping() {
+      const { data } = check(await client.from('store_settings').select('shipping_cop').single());
+      return data?.shipping_cop ?? null;
+    },
+    createOrder: (request) => checkout({ ...request }),
+    retryPayment: (code, email) => checkout({ code, email }),
+    async loadOrder(code, email) {
+      const { data } = check(await client.rpc('order_status', { p_code: code, p_email: email }));
+      return (data as OrderStatus | null) ?? null;
     },
   };
 }
