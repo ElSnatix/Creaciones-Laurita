@@ -21,7 +21,7 @@ async function readTransaction(deps: EventDeps, { apiUrl, privateKey }: Config, 
     redirect: 'error',
     headers: privateKey ? { authorization: `Bearer ${privateKey}` } : {},
   });
-  if (!response.ok) throw new Error('api status');
+  if (!response.ok) throw new Error(`${response.status}`);
   const { data } = await response.json();
   if (!isObject(data) || data.id !== id || typeof data.status !== 'string' || typeof data.reference !== 'string'
     || !Number.isSafeInteger(data.amount_in_cents) || typeof data.currency !== 'string') throw new Error('api shape');
@@ -64,8 +64,10 @@ export async function handleWompiEvent(request: Request, deps: EventDeps): Promi
   let transaction: Transaction;
   try {
     transaction = await readTransaction(deps, config, id);
-  } catch {
-    deps.log(`wompi-events: could not read transaction ${id}`);
+  } catch (failure) {
+    // The status tells a refused key from an outage. Other messages are not logged.
+    const status = failure instanceof Error && /^\d{3}$/.test(failure.message) ? ` (${failure.message})` : '';
+    deps.log(`wompi-events: could not read transaction ${id}${status}`);
     return json(502, { error: 'transaction_unavailable' });
   }
 

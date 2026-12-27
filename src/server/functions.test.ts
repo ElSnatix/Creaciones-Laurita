@@ -448,6 +448,20 @@ test('the private key goes only to Wompi, to read the transaction', async () => 
   expect(JSON.stringify(deps.log.mock.calls)).not.toContain('prv_test_value');
 });
 
+test('a private key of the other environment is never sent, and paid events are still recorded', async () => {
+  const deps = eventDeps(undefined, { ...ENV, WOMPI_PRIVATE_KEY: 'prv_prod_value' });
+  expect((await handleWompiEvent(event(await signed()), deps)).status).toBe(200);
+  expect(deps.rpc.mock.calls).toEqual([APPLIED]);
+  expect(new Headers(deps.fetch.mock.calls[0][1].headers).has('authorization')).toBe(false);
+});
+
+test('a read that Wompi refuses is retried and its status logged', async () => {
+  const deps = eventDeps(undefined, { ...ENV, WOMPI_PRIVATE_KEY: 'prv_test_value' });
+  deps.fetch.mockImplementation(async () => new Response('{}', { status: 404 }));
+  expect((await handleWompiEvent(event(await signed()), deps)).status).toBe(502);
+  expect(deps.log.mock.calls).toEqual([['wompi-events: could not read transaction 1-2-3 (404)']]);
+});
+
 test('the sandbox works without the private key', async () => {
   const deps = eventDeps();
   expect((await handleWompiEvent(event(await signed()), deps)).status).toBe(200);
@@ -459,6 +473,5 @@ test('production does not sell without its private key, and keys of two environm
   const status = async (env: Record<string, string | undefined>) => (await handleCreateOrder(post(ORDER), createDeps(env))).status;
   expect(await status(prod)).toBe(500);
   expect(await status({ ...prod, WOMPI_PRIVATE_KEY: 'prv_test_value' })).toBe(500);
-  expect(await status({ ...ENV, WOMPI_PRIVATE_KEY: 'prv_prod_value' })).toBe(500);
   expect(await status({ ...prod, WOMPI_PRIVATE_KEY: 'prv_prod_value' })).toBe(200);
 });
