@@ -38,6 +38,11 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
   - g) When the stored key belongs to an expired order, the next submission uses a new key instead of failing forever.
   - h) A failed background check of an order keeps the loaded order on screen and keeps checking within the same limit.
   - i) A payment retry refused because the order is paid, expired or not payable shows the reloaded state, not the generic try-again error.
+  - j) (F1) After a lost response and a reload, the same submission is resent with its key even if the shopper's own reservation lowered the stock; no second order, and never an empty-bag screen without a way on.
+  - k) (F2) A sign-out seen from any tab clears the purchase data of every open tab. A session that merely cannot be refreshed keeps S11/L13 behavior.
+  - l) (F3) Viewing an older settled order never drops the link to a pending one.
+  - m) (N5) The https rule blocks order creation in prod, but signed Wompi events are still recorded.
+  - n) The too-many-orders message offers WhatsApp as a way forward.
 
 ## Tasks
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
@@ -47,7 +52,7 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) (S12) (S13) — built and independently verified, commits 9067674, 07aebcf, 105fed2; native review blocked (L21), high risk: security
 - [x] T8 Password eye toggle and rules (S14) — inline, commit 5749812
 - [-] T9 Spanish auth emails and Resend sender (S15) — DROPPED by the user (L23); templates and README steps from f6122f7 stay in the repo, unused
-- [ ] T10 Checkout hardening (S16) — in progress, route: gentle-ai-worker (context backstop), high risk: security
+- [ ] T10 Checkout hardening (S16) — a to i in 1113663, j to n in progress, route: gentle-ai-worker (context backstop), high risk: security
 - [ ] T6 Order tracking (S1) (S12) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
 
@@ -77,3 +82,4 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L23 User, verbatim: "Bueno olvida lo del email en español y que diga creaciones laurita 1.Si los conjuntos cuentan. 2.ya ajuste lo de la contraseña en el panel 3.olvuda el email. 4.olvida el dominio 5. ya te comento cuando lo modifique". S13 extended to sets (parent assumption: sets also get the discount): RED 2 failed, GREEN 227/227, tsc clean. Password settings done by the user in the dashboard. Review model: profiles.json has review-risk = claude-opus-5-6, but the review relay reads models.json, which does not exist; pending the user.
 - L24 User applied the model profile ("listo"). Native review review-0817a2f66ab5459f ran its 3 reviewers and reported approved, no blocking findings, for 7a55216..105fed2. Not acknowledged: HEAD had moved, so STATUS returned binding-drift for a new target. Commits after 105fed2 (including 7d6b58a, sets in the discount) are not covered. 14 advisories: unlimited free reservations (R1-001, R4-005), link outliving the reservation (R1-002, R4-001), http SITE_URL (R1-003), form lost on the policy page (R3-001), bag emptied before payment (R3-002), failed poll hides the order (R3-003, R4-004), generic error on a paid order (R3-004), stale idempotency key (R3-005, R4-002), key lost on reload (R4-003), silent token failure (R4-006). They become S16. The per-contact limit does not stop a script that changes emails: a challenge or per-client limit is still needed before launch.
 - L25 T10 (task my5btrdv-3-h9f7): RED 19 failed, GREEN 247/247, build exit 0; parent rerun the same. Parent addition: signing out clears the purchase data of the tab (RED 1, then GREEN). "Order done" in S16 e means order created. Open before launch: challenge or per-client limit; the limit lets someone who knows an email or phone block it for up to 2 hours; real parallel submissions untested (PGlite has one connection). Independent verification and native review of 105fed2..HEAD pending.
+- L26 Range 105fed2..1113663: native review review-f9ee9ac40820480f approved and acknowledged, 7 advisories. Independent verification (task my5c1mmn-4-17v8): S13 and S16 a to d, g to i met; should-fix F1 (duplicate order after lost response and reload), F2 (sign-out in another tab keeps buyer data), F3 (old paid order hides the pending one). Triaged into S16 j to n. Accepted: only the latest unpaid order is linked; the pending note can be stale until opened; editing the form after a lost response creates a new order; contact lockout until a challenge exists.
