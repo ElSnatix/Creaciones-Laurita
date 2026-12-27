@@ -11,9 +11,11 @@ type ColorRow = {
 export const ORDER_COLUMNS =
   'code, email, payment_status, fulfilment_status, stock_state, reserved_until, ' +
   'subtotal_cop, discount_cop, shipping_cop, total_cop, created_at, carrier, tracking_number';
-export const ITEM_COLUMNS = 'name, color, size, quantity, list_price_cop, unit_price_cop';
+export const ITEM_COLUMNS = 'product_id, name, color, size, quantity, list_price_cop, unit_price_cop';
 
-type ItemRow = { name: string; color: string; size: string; quantity: number; list_price_cop: number; unit_price_cop: number };
+type ItemRow = {
+  product_id: string; name: string; color: string; size: string; quantity: number; list_price_cop: number; unit_price_cop: number;
+};
 type OrderRow = {
   code: string; email: string; payment_status: OrderStatus['paymentStatus']; fulfilment_status: OrderStatus['fulfilmentStatus'];
   stock_state: 'reserved' | 'released' | 'sold'; reserved_until: string; subtotal_cop: number; discount_cop: number;
@@ -39,7 +41,8 @@ const accountOrder = (row: OrderRow): AccountOrder => ({
   items: [...row.order_items]
     .sort((a, b) => a.name.localeCompare(b.name) || a.color.localeCompare(b.color) || SIZES.indexOf(a.size) - SIZES.indexOf(b.size))
     .map((i) => ({
-      name: i.name, color: i.color, size: i.size, quantity: i.quantity, listPrice: i.list_price_cop, unitPrice: i.unit_price_cop,
+      productId: i.product_id, name: i.name, color: i.color, size: i.size, quantity: i.quantity,
+      listPrice: i.list_price_cop, unitPrice: i.unit_price_cop,
     })),
 });
 

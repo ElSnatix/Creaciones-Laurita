@@ -29,7 +29,8 @@ export type OrderStatus = {
   createdAt: string;
   carrier: string | null;
   trackingNumber: string | null;
-  items: { name: string; color: string; size: string; quantity: number; listPrice: number; unitPrice: number }[];
+  /** `productId` comes only with the orders of an account. */
+  items: { productId?: string; name: string; color: string; size: string; quantity: number; listPrice: number; unitPrice: number }[];
 };
 /** An order of the signed-in user; `email` is the buyer's, which opens it like a tracked one. */
 export type AccountOrder = OrderStatus & { email: string };

@@ -106,9 +106,9 @@ test('S19: own orders are read with the granted columns only, newest first, and 
     'code, email, payment_status, fulfilment_status, stock_state, reserved_until, ' +
       'subtotal_cop, discount_cop, shipping_cop, total_cop, created_at, carrier, tracking_number',
   );
-  expect(ITEM_COLUMNS).toBe('name, color, size, quantity, list_price_cop, unit_price_cop');
+  expect(ITEM_COLUMNS).toBe('product_id, name, color, size, quantity, list_price_cop, unit_price_cop');
   const item = (name: string, color: string, size: string) =>
-    ({ name, color, size, quantity: 1, list_price_cop: 2000, unit_price_cop: 1000 });
+    ({ product_id: 'p', name, color, size, quantity: 1, list_price_cop: 2000, unit_price_cop: 1000 });
   const later = new Date(Date.now() + 3_600_000).toISOString();
   const row = (code: string, payment_status: string, stock_state: string, reserved_until: string) => ({
     code, email: 'a@example.com', payment_status, fulfilment_status: 'new', stock_state, reserved_until,
@@ -141,7 +141,7 @@ test('S19: own orders are read with the granted columns only, newest first, and 
   expect(orders.map((o) => [o.code, o.expired])).toEqual(
     [['open', false], ['late', true], ['released', true], ['paid', false], ['voided', false]],
   );
-  const line = (name: string, color: string, size: string) => ({ name, color, size, quantity: 1, listPrice: 2000, unitPrice: 1000 });
+  const line = (name: string, color: string, size: string) => ({ productId: 'p', name, color, size, quantity: 1, listPrice: 2000, unitPrice: 1000 });
   expect(orders[0]).toEqual({
     code: 'open', email: 'a@example.com', paymentStatus: 'pending', fulfilmentStatus: 'new', expired: false,
     subtotal: 4000, discount: 2000, shipping: 500, total: 2500, createdAt: '2030-01-01T10:00:00+00:00',

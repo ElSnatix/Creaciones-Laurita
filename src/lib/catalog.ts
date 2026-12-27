@@ -108,6 +108,11 @@ export function sizeRange(p: Product): string {
   return sizes.length === 1 ? `talla ${first}` : `tallas ${first} a ${last}`;
 }
 
+/** Today's photo of an ordered article, if its product and color are still in the catalogue. */
+export const photoOf = (products: Product[], item: { productId?: string; name: string; color: string }) =>
+  products.find((p) => (item.productId ? p.id === item.productId : p.name === item.name))
+    ?.colors.find((c) => c.name === item.color)?.image;
+
 /** A product line as named everywhere: "Vestido Globos, Rojo, talla 8". */
 export const lineName = (name: string, colorName: string, size: string) => `${name}, ${colorName}, talla ${size}`;
 

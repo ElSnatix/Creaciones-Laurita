@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router';
 import { isEmail } from '../../supabase/functions/_shared/checkout.ts';
 import { PriceRows } from '../components/PriceSummary';
 import { CheckoutError, type OrderStatus } from '../lib/backend';
-import { lineName } from '../lib/catalog';
+import { lineName, photoOf } from '../lib/catalog';
 import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
 import { knownOrder, rememberOrder } from '../lib/session';
@@ -63,15 +63,21 @@ export function Shipment({ order }: { order: OrderStatus }) {
 
 /** The articles and totals of a placed order. */
 export function OrderSummary({ order }: { order: OrderStatus }) {
+  const { products } = useShop();
   return (
     <section className="summary" aria-label="Resumen">
       <ul className="summary-lines">
-        {order.items.map((i) => (
-          <li key={`${i.name}-${i.color}-${i.size}`}>
-            <span>{`${i.quantity} x ${lineName(i.name, i.color, i.size)}`}</span>
-            <span>{cop(i.unitPrice * i.quantity)}</span>
-          </li>
-        ))}
+        {order.items.map((i) => {
+          const photo = photoOf(products, i);
+          return (
+            <li key={`${i.name}-${i.color}-${i.size}`}>
+              {/* The text beside it names the article. */}
+              {photo && <img src={photo} alt="" loading="lazy" />}
+              <span>{`${i.quantity} x ${lineName(i.name, i.color, i.size)}`}</span>
+              <span>{cop(i.unitPrice * i.quantity)}</span>
+            </li>
+          );
+        })}
       </ul>
       <PriceRows subtotal={order.subtotal} discount={order.discount} shipping={order.shipping} total={order.total} />
     </section>

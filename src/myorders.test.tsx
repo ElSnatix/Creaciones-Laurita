@@ -53,6 +53,29 @@ test('S19: each order shows its code, date, status, articles, totals and shipmen
   expect(backend.loadOrder).not.toHaveBeenCalled();
 });
 
+test('S20: each article shows the photo of its color, in the list and in the order', async () => {
+  const { backend } = fakeBackend({}, ANA);
+  const item = { size: '8', quantity: 1, listPrice: 79900, unitPrice: 79900 };
+  const items = [
+    // Renamed since: the product is found by its id.
+    { ...item, productId: 'vestido-globos', name: 'Nombre anterior', color: 'Azul' },
+    { ...item, productId: 'ya-no-existe', name: 'Vestido Retirado', color: 'Rojo' },
+  ];
+  backend.loadOrders.mockResolvedValue([mine({ items })]);
+  // The order on its own comes without product ids.
+  backend.loadOrder.mockResolvedValue(orderStatus({ items: [{ ...item, name: 'Vestido Globos', color: 'Fucsia' }] }));
+  open('/cuenta/pedidos', backend);
+  const photos = (lines: HTMLElement[]) => lines.map((li) => li.querySelector('img')?.getAttribute('src'));
+  const card = await screen.findByRole('article');
+  const lines = within(card).getAllByRole('listitem');
+  expect(photos(lines)).toEqual(['/products/vestido-globos-azul.jpg', undefined]);
+  // Without a photo the article is still named.
+  expect(lines[1].textContent).toContain('1 x Vestido Retirado, Rojo, talla 8');
+  await userEvent.click(within(card).getByRole('button', { name: 'Ver pedido' }));
+  await screen.findByRole('button', { name: 'Volver a mis pedidos' });
+  expect(photos(main().getAllByRole('listitem'))).toEqual(['/products/vestido-globos-fucsia.jpg']);
+});
+
 test('S19: an order opens in place to be paid again, and going back reloads the list', async () => {
   const { backend } = fakeBackend({}, ANA);
   backend.loadOrders.mockResolvedValue([mine({ paymentStatus: 'declined' })]);
