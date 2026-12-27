@@ -5,8 +5,8 @@ import { Bag } from './pages/Bag';
 import { Checkout } from './pages/Checkout';
 import { Favorites } from './pages/Favorites';
 import { Home } from './pages/Home';
-import { ComingSoon, NotFound } from './pages/Messages';
-import { Order } from './pages/Order';
+import { NotFound } from './pages/Messages';
+import { Order, Track } from './pages/Order';
 import { Privacy } from './pages/Privacy';
 import { ProductPage } from './pages/ProductPage';
 
@@ -18,7 +18,7 @@ export function App() {
         <Route path="producto/:id" element={<ProductPage />} />
         <Route path="favoritos" element={<Favorites />} />
         <Route path="bolso" element={<Bag />} />
-        <Route path="rastrear" element={<ComingSoon title="Rastrear un pedido" />} />
+        <Route path="rastrear" element={<Track />} />
         <Route path="cuenta" element={<Account />} />
         <Route path="comprar" element={<Checkout />} />
         <Route path="pedido/:code" element={<Order />} />

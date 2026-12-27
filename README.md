@@ -120,6 +120,10 @@ a voided payment, or a payment approved after the stock was released with nothin
 `needs_attention` with the reason in `attention_reason` on `public.orders`; money received is never
 ignored. Check them in the Supabase table editor until an owner screen exists.
 
+Shoppers follow an order at `/rastrear` with its code and email. To move it along, edit the order in
+the table editor: `fulfilment_status` (`new`, `preparing`, `shipped`, `delivered`, `cancelled`),
+`carrier` and `tracking_number`.
+
 The Wompi logic lives in `supabase/functions/_shared` without Deno-only code, so Vitest covers it
 (`src/server/functions.test.ts`), including against the real database functions in PGlite.
 

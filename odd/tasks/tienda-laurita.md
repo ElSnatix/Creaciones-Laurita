@@ -57,7 +57,7 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - [x] T10 Checkout hardening (S16) — commits 1113663, bfc1c4c, 343211b; reviewed, route: gentle-ai-worker (context backstop), high risk: security
 - [x] T11 Sizes in months, color per reference, stock per color and size (S10) (S17) — gentle-ai-worker (context backstop) + parent photos and fixes, high risk: data; commits 19287bc, 78a862b, 5511e12
 - [x] T12 Legal name and NIT (S18) — gentle-ai-worker, commit 78a862b
-- [ ] T6 Order tracking (S1) (S12) — pending
+- [x] T6 Order tracking (S1) (S12) — inline, see L37
 - [ ] T7 Installable app and store packaging (S8) — pending
 
 ## Log
@@ -100,3 +100,4 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L34 T11 and T12 built (task my666sbi-1-z579): RED 44 failed, GREEN 295/295, build exit 0; parent rerun the same. Checked in Chrome at 1300 and 500 px. The sample photos are the real photos recolored by a script, not AI-generated: no image model is available here. The original photos are untouched.
 - L35 Reviews: 19287bc (review-e73fcde0e517f0bf), 78a862b (review-ef0f44dc7bad0f3a) and 5511e12 (review-37be2a60a6db4918) approved and acknowledged. Independent verification (task my66meoz-2-k4zz): S10, S12, S13, S17, S18 met, no blockers. Fixed from their notes, RED 3 then GREEN 298/298: renaming or deleting a color or size with an unpaid open order is refused; with a size filter the card opens the color that has it. Open, minor: no adapter-level test of the color in the account bag queries, no handler test of the color and size limits, no test that a paid order unlocks a rename, a baby set can be created but takes no size, sizes for accessories undecided.
 - L36 Applied on Supabase with the L33 permission. Before: 5 example products, stock unchanged, 1 saved bag line, 1 user. After: 0001 to 0003 applied, 12 colors, 76 variants, shipping 20000, row-level security on every table, client grants as designed, only order_status callable by clients, cron job release-reservations active. Functions create-order and wompi-events deployed without the platform JWT check; both answer 500 not_configured until the secrets exist. The store loads the real catalogue at 127.0.0.1:5173.
+- L37 T6: /rastrear asks for the code and email, keeps them out of the address, and shows payment, preparation, shipping (carrier and tracking number) and delivery; the owner edits those in the Supabase table editor. RED 10 failed, GREEN 308/308, build exit 0. The user was told where to put the Wompi secrets (sandbox first); next is one sandbox purchase, then T7.

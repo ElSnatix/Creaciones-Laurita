@@ -21,12 +21,19 @@ type Lookup =
 
 const unpaid = (o: OrderStatus) => o.paymentStatus === 'pending' || o.paymentStatus === 'declined';
 const cancelled = (o: OrderStatus) => unpaid(o) && o.fulfilmentStatus === 'cancelled';
+/** What a paid order says at each step the owner records. */
+const PAID: Record<OrderStatus['fulfilmentStatus'], { title: string; text: string }> = {
+  new: { title: 'Pago aprobado', text: 'Recibimos tu pago. Te avisaremos cuando enviemos tu pedido.' },
+  preparing: { title: 'Estamos preparando tu pedido', text: 'Recibimos tu pago y estamos alistando tus productos.' },
+  shipped: { title: 'Tu pedido va en camino', text: 'Ya lo entregamos a la transportadora.' },
+  delivered: { title: 'Tu pedido fue entregado', text: 'Gracias por comprar en Creaciones Laurita.' },
+  cancelled: { title: 'El pedido fue cancelado', text: 'Escríbenos por WhatsApp y revisamos tu pago.' },
+};
 const payable = (o: OrderStatus) => unpaid(o) && !o.expired && !cancelled(o);
 const waiting = (o: OrderStatus) => o.paymentStatus === 'pending' && payable(o);
 
 function outcome(order: OrderStatus): { title: string; text: string } {
-  if (order.paymentStatus === 'paid')
-    return { title: 'Pago aprobado', text: 'Recibimos tu pago. Te avisaremos cuando enviemos tu pedido.' };
+  if (order.paymentStatus === 'paid') return PAID[order.fulfilmentStatus];
   if (order.paymentStatus === 'voided')
     return { title: 'El pago fue anulado', text: 'Escríbenos por WhatsApp y revisamos tu pedido.' };
   if (cancelled(order))
@@ -51,15 +58,63 @@ function outcome(order: OrderStatus): { title: string; text: string } {
 export function Order() {
   // A sign-out drops the earlier buyer's order, and stops checking it.
   const { purchase, authKnown } = useShop();
+  const { code = '' } = useParams();
   // Until the session is known, the order kept in the tab may be someone else's.
   if (!authKnown) return <div className="wrap page"><div className="empty" role="status"><p>Cargando…</p></div></div>;
-  return <OrderView key={purchase} />;
+  return <OrderView key={purchase} code={code} />;
 }
 
-function OrderView() {
-  const { code = '' } = useParams();
+/** Any order, from its code and email. They stay out of the address and are dropped on sign-out. */
+export function Track() {
+  const { backend, purchase } = useShop();
+  if (!backend) return <ComingSoon title="Rastrear un pedido" />;
+  return <TrackForm key={purchase} />;
+}
+
+function TrackForm() {
+  const [order, setOrder] = useState<{ code: string; email: string } | null>(null);
+  const [errors, setErrors] = useState<{ code?: string; email?: string }>({});
+  if (order) return <OrderView code={order.code} from={order.email} onLeave={() => setOrder(null)} />;
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const code = String(data.get('code') ?? '').replace(/[\s-]/g, '').toUpperCase();
+    const email = String(data.get('email') ?? '').trim().toLowerCase();
+    const found = {
+      ...(!/^[0-9A-F]{16}$/.test(code) && { code: 'El código tiene 16 letras y números.' }),
+      ...(!isEmail(email) && { email: 'Escribe un correo válido.' }),
+    };
+    setErrors(found);
+    if (!Object.keys(found).length) setOrder({ code, email });
+  }
+  const field = (name: 'code' | 'email', label: string, extra: object) => (
+    <div className="field">
+      <label htmlFor={`track-${name}`}>{label}</label>
+      <input id={`track-${name}`} name={name} {...extra}
+        aria-invalid={errors[name] ? true : undefined} aria-describedby={errors[name] ? `track-${name}-error` : undefined} />
+      {errors[name] && <p id={`track-${name}-error`} className="error">{errors[name]}</p>}
+    </div>
+  );
+  return (
+    <div className="wrap page account">
+      <h1>Rastrear un pedido</h1>
+      <p>Escribe el código de tu pedido y el correo con el que hiciste la compra.</p>
+      <form className="account-form" onSubmit={submit} noValidate>
+        {field('code', 'Código del pedido', { autoComplete: 'off', autoCapitalize: 'characters', spellCheck: false, maxLength: 40 })}
+        {field('email', 'Correo', { type: 'email', autoComplete: 'email', inputMode: 'email' })}
+        <button className="btn">Rastrear pedido</button>
+      </form>
+    </div>
+  );
+}
+
+/** `from` is the email already given; `onLeave` goes back to look up another order. */
+function OrderView({ code, from, onLeave }: { code: string; from?: string; onLeave?: () => void }) {
   const { backend } = useShop();
+  const another = onLeave && <button type="button" className="link" onClick={onLeave}>Consultar otro pedido</button>;
   const [email, setEmail] = useState<string | null>(() => {
+    if (from) return from;
     const known = knownOrder();
     return known?.code === code ? known.email : null;
   });
@@ -148,6 +203,7 @@ function OrderView() {
           </div>
           <button className="btn">Ver mi pedido</button>
         </form>
+        {another}
       </div>
     );
 
@@ -176,6 +232,12 @@ function OrderView() {
           <h1>{title}</h1>
           <p>{text}</p>
           <p className="note">Pedido {order.code}. Guarda este código y tu correo para consultarlo.</p>
+          {order.fulfilmentStatus === 'shipped' && (order.carrier || order.trackingNumber) && (
+            <p>
+              {[order.carrier && `Transportadora: ${order.carrier}.`, order.trackingNumber && `Guía: ${order.trackingNumber}.`]
+                .filter(Boolean).join(' ')}
+            </p>
+          )}
           {lookup.stale && !polling && (
             <p className="note" role="status">No pudimos actualizar el estado; este es el último que consultamos.</p>
           )}
@@ -191,11 +253,12 @@ function OrderView() {
             </button>
           )}
           {retryError && <p className="error" role="alert">{retryError}</p>}
-          {(order.paymentStatus === 'voided' || order.expired || cancelled(order)) && (
+          {(order.paymentStatus === 'voided' || order.expired || order.fulfilmentStatus === 'cancelled') && (
             <a className="btn alt" href={whatsappUrl(`Hola, tengo una pregunta sobre mi pedido ${order.code}.`)} target="_blank" rel="noreferrer">
               Escribir por WhatsApp
             </a>
           )}
+          {another}
           <Link className="link" to="/" viewTransition>Seguir comprando</Link>
         </div>
         <section className="summary" aria-label="Resumen">
