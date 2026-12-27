@@ -92,3 +92,19 @@ ignored. Check them in the Supabase table editor until an owner screen exists.
 
 The Wompi logic lives in `supabase/functions/_shared` without Deno-only code, so Vitest covers it
 (`src/server/functions.test.ts`), including against the real database functions in PGlite.
+
+## Auth emails (Spanish, sent as Creaciones Laurita)
+
+Templates live in `supabase/templates/`; the subject is on the first line of each file.
+Paste them in Authentication, Emails, Templates: `confirmation.html` into **Confirm signup**,
+`recovery.html` into **Reset password**.
+
+The sender name can only be changed with your own SMTP. With Resend and your domain:
+
+1. Create a Resend account, add the domain and publish the DNS records it shows (SPF, DKIM) until
+   the domain is verified.
+2. Create a Resend API key with sending access (this is a secret: paste it only into Supabase).
+3. In Supabase, Authentication, Emails, SMTP Settings: enable custom SMTP with host
+   `smtp.resend.com`, port `465`, username `resend`, password = the API key, sender email
+   `hola@<your-domain>`, sender name `Creaciones Laurita`.
+4. Raise the email rate limit in Authentication, Rate Limits if needed.
