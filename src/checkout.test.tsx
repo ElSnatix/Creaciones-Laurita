@@ -518,6 +518,43 @@ test('S16f: an unpaid order stays reachable from the checkout and the bag until 
   expect(orderLink()).toBeNull();
 });
 
+const SIGN_IN = 'Inicia sesión antes de comprar para ver este pedido en Mis pedidos.';
+const signInNote = () => [...document.querySelectorAll('main p')].find((p) => p.textContent === SIGN_IN);
+
+test('S19: only a shopper who is not signed in is told to sign in before buying', async () => {
+  onDevice(line('vestido-globos', '8', 1));
+  const { backend, emit } = fakeBackend();
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  expect(signInNote()).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Inicia sesión' }).getAttribute('href')).toBe('/cuenta');
+  act(() => emit({ user: ANA, recovery: false }));
+  expect(signInNote()).toBeUndefined();
+});
+
+// A full reload: fresh modules, and the session known only after the page is up, as with Supabase.
+test('S16f: a signed-in shopper still finds the pending order after a full page reload', async () => {
+  onDevice(line('vestido-globos', '8', 1));
+  const first = fakeBackend({}, ANA);
+  open('/comprar', first.backend);
+  await fill();
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  cleanup();
+  vi.resetModules();
+  const fresh = { App: (await import('./App')).App, ShopProvider: (await import('./state/shop')).ShopProvider };
+  const later = fakeBackend({}, ANA);
+  let listener: Parameters<Backend['subscribeAuth']>[0] = () => {};
+  later.backend.subscribeAuth = (l) => {
+    listener = l;
+    return () => {};
+  };
+  router = createMemoryRouter([{ path: '*', element: <fresh.App /> }], { initialEntries: ['/bolso'] });
+  render(<StrictMode><fresh.ShopProvider backend={later.backend}><RouterProvider router={router} /></fresh.ShopProvider></StrictMode>);
+  await act(async () => listener({ user: ANA, recovery: false, signedOut: false }));
+  expect(orderLink()!.getAttribute('href')).toBe(ORDER_PATH);
+});
+
 test('S16b: too many unpaid orders is explained and the bag is kept', async () => {
   onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();

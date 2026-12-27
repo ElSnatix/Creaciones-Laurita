@@ -84,6 +84,17 @@ test('a sign-out clears the order on screen', async () => {
   expect((screen.getByLabelText('Correo') as HTMLInputElement).value).toBe('');
 });
 
+test('S19: a note by the code field points to Mis pedidos and stays linked beside its error', async () => {
+  open('/rastrear', fakeBackend().backend);
+  const input = await screen.findByLabelText('Código del pedido');
+  const described = () => input.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent);
+  const note = '(Puedes consultar el código en Mi cuenta → Mis pedidos)';
+  expect(described()).toEqual([note]);
+  expect(screen.getByRole('link', { name: 'Mi cuenta → Mis pedidos' }).getAttribute('href')).toBe('/cuenta/pedidos');
+  await userEvent.click(screen.getByRole('button', { name: 'Rastrear pedido' }));
+  expect(described()).toEqual([note, 'El código tiene 16 letras y números.']);
+});
+
 test('without a server the page points to WhatsApp', () => {
   open('/rastrear', null);
   // The footer has the same link.

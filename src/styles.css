@@ -142,6 +142,11 @@ tr.current { background: var(--blush); }
 .prose h2 { margin-top: 10px; font-size: 1.3rem; }
 .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-block: 8px; padding: 6px 18px; border-radius: 12px; background: var(--blush); color: #a31224; font-weight: 700; }
 
+/* My orders */
+.orders { display: grid; gap: 28px; max-width: 640px; }
+.order-card { display: grid; justify-items: start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.order-card .summary { justify-self: stretch; }
+
 /* Footer and contact */
 footer { margin-top: 80px; padding: 44px 0; background: var(--blush); }
 .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px; padding-right: 76px; }

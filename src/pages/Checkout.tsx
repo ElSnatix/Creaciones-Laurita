@@ -325,6 +325,11 @@ function CheckoutForm() {
   return (
     <div className="wrap page">
       <h1>Finalizar la compra</h1>
+      {!user && (
+        <p className="note">
+          <Link to="/cuenta" viewTransition>Inicia sesión</Link> antes de comprar para ver este pedido en Mis pedidos.
+        </p>
+      )}
       <OpenOrder />
       <div className="checkout">
         <form className="account-form" onSubmit={submit} noValidate>

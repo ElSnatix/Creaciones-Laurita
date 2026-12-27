@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { AuthState, Backend, Checkout, CheckoutRequest, OrderStatus, Saved } from '../lib/backend';
+import type { AccountOrder, AuthState, Backend, Checkout, CheckoutRequest, OrderStatus, Saved } from '../lib/backend';
 import { sameVariant, type Variant } from '../lib/bag';
 import { SAMPLE_PRODUCTS, type Product } from '../lib/catalog';
 import { priceLines } from '../lib/pricing';
@@ -67,6 +67,7 @@ export function fakeBackend(accounts: Record<string, Saved> = {}, signedIn: Auth
     createOrder: vi.fn(async (request: CheckoutRequest): Promise<Checkout> => ({ ...CHECKOUT, totalCop: serverTotal(request.lines) })),
     retryPayment: vi.fn(async (_code: string, _email: string): Promise<Checkout> => CHECKOUT),
     loadOrder: vi.fn(async (_code: string, _email: string): Promise<OrderStatus | null> => orderStatus()),
+    loadOrders: vi.fn(async (_userId: string): Promise<AccountOrder[]> => []),
     subscribeAuth: (listener: (s: AuthState) => void) => {
       listeners.add(listener);
       listener(state);

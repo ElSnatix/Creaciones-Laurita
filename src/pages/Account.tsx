@@ -150,7 +150,8 @@ function SignedIn({ email, notice }: { email: string; notice: string }) {
       <p>Ingresaste como <strong>{email}</strong>.</p>
       <p>Tus favoritos y tu bolso se guardan en tu cuenta.</p>
       <div className="actions">
-        <Link className="btn" to="/favoritos" viewTransition>Ver favoritos</Link>
+        <Link className="btn" to="/cuenta/pedidos" viewTransition>Mis pedidos</Link>
+        <Link className="btn alt" to="/favoritos" viewTransition>Ver favoritos</Link>
         <Link className="btn alt" to="/bolso" viewTransition>Ver bolso</Link>
       </div>
       {unsaved && (

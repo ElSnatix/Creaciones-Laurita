@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { isEmail } from '../../supabase/functions/_shared/checkout.ts';
 import { PriceRows } from '../components/PriceSummary';
@@ -32,7 +32,7 @@ const PAID: Record<OrderStatus['fulfilmentStatus'], { title: string; text: strin
 const payable = (o: OrderStatus) => unpaid(o) && !o.expired && !cancelled(o);
 const waiting = (o: OrderStatus) => o.paymentStatus === 'pending' && payable(o);
 
-function outcome(order: OrderStatus): { title: string; text: string } {
+export function outcome(order: OrderStatus): { title: string; text: string } {
   if (order.paymentStatus === 'paid') return PAID[order.fulfilmentStatus];
   if (order.paymentStatus === 'voided')
     return { title: 'El pago fue anulado', text: 'Escríbenos por WhatsApp y revisamos tu pedido.' };
@@ -49,6 +49,33 @@ function outcome(order: OrderStatus): { title: string; text: string } {
     title: 'Estamos confirmando tu pago',
     text: 'Wompi nos confirma el resultado directamente; esta página se actualiza sola.',
   };
+}
+
+export function Shipment({ order }: { order: OrderStatus }) {
+  if (!order.carrier && !order.trackingNumber) return null;
+  return (
+    <p>
+      {[order.carrier && `Transportadora: ${order.carrier}.`, order.trackingNumber && `Guía: ${order.trackingNumber}.`]
+        .filter(Boolean).join(' ')}
+    </p>
+  );
+}
+
+/** The articles and totals of a placed order. */
+export function OrderSummary({ order }: { order: OrderStatus }) {
+  return (
+    <section className="summary" aria-label="Resumen">
+      <ul className="summary-lines">
+        {order.items.map((i) => (
+          <li key={`${i.name}-${i.color}-${i.size}`}>
+            <span>{`${i.quantity} x ${lineName(i.name, i.color, i.size)}`}</span>
+            <span>{cop(i.unitPrice * i.quantity)}</span>
+          </li>
+        ))}
+      </ul>
+      <PriceRows subtotal={order.subtotal} discount={order.discount} shipping={order.shipping} total={order.total} />
+    </section>
+  );
 }
 
 /**
@@ -74,7 +101,8 @@ export function Track() {
 function TrackForm() {
   const [order, setOrder] = useState<{ code: string; email: string } | null>(null);
   const [errors, setErrors] = useState<{ code?: string; email?: string }>({});
-  if (order) return <OrderView code={order.code} from={order.email} onLeave={() => setOrder(null)} />;
+  if (order)
+    return <OrderView code={order.code} from={order.email} leave="Consultar otro pedido" onLeave={() => setOrder(null)} />;
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -88,20 +116,25 @@ function TrackForm() {
     setErrors(found);
     if (!Object.keys(found).length) setOrder({ code, email });
   }
-  const field = (name: 'code' | 'email', label: string, extra: object) => (
-    <div className="field">
-      <label htmlFor={`track-${name}`}>{label}</label>
-      <input id={`track-${name}`} name={name} {...extra}
-        aria-invalid={errors[name] ? true : undefined} aria-describedby={errors[name] ? `track-${name}-error` : undefined} />
-      {errors[name] && <p id={`track-${name}-error`} className="error">{errors[name]}</p>}
-    </div>
-  );
+  const field = (name: 'code' | 'email', label: string, extra: object, hint?: ReactNode) => {
+    const described = [hint && `track-${name}-hint`, errors[name] && `track-${name}-error`].filter(Boolean).join(' ');
+    return (
+      <div className="field">
+        <label htmlFor={`track-${name}`}>{label}</label>
+        <input id={`track-${name}`} name={name} {...extra}
+          aria-invalid={errors[name] ? true : undefined} aria-describedby={described || undefined} />
+        {hint && <p id={`track-${name}-hint`} className="note">{hint}</p>}
+        {errors[name] && <p id={`track-${name}-error`} className="error">{errors[name]}</p>}
+      </div>
+    );
+  };
   return (
     <div className="wrap page account">
       <h1>Rastrear un pedido</h1>
       <p>Escribe el código de tu pedido y el correo con el que hiciste la compra.</p>
       <form className="account-form" onSubmit={submit} noValidate>
-        {field('code', 'Código del pedido', { autoComplete: 'off', autoCapitalize: 'characters', spellCheck: false, maxLength: 40 })}
+        {field('code', 'Código del pedido', { autoComplete: 'off', autoCapitalize: 'characters', spellCheck: false, maxLength: 40 },
+          <>(Puedes consultar el código en <Link to="/cuenta/pedidos" viewTransition>Mi cuenta → Mis pedidos</Link>)</>)}
         {field('email', 'Correo', { type: 'email', autoComplete: 'email', inputMode: 'email' })}
         <button className="btn">Rastrear pedido</button>
       </form>
@@ -109,10 +142,10 @@ function TrackForm() {
   );
 }
 
-/** `from` is the email already given; `onLeave` goes back to look up another order. */
-function OrderView({ code, from, onLeave }: { code: string; from?: string; onLeave?: () => void }) {
+/** `from` is the email already given; `onLeave` goes back to where the order was chosen, under the `leave` label. */
+export function OrderView({ code, from, leave, onLeave }: { code: string; from?: string; leave?: string; onLeave?: () => void }) {
   const { backend } = useShop();
-  const another = onLeave && <button type="button" className="link" onClick={onLeave}>Consultar otro pedido</button>;
+  const another = onLeave && <button type="button" className="link" onClick={onLeave}>{leave}</button>;
   const [email, setEmail] = useState<string | null>(() => {
     if (from) return from;
     const known = knownOrder();
@@ -216,6 +249,7 @@ function OrderView({ code, from, onLeave }: { code: string; from?: string; onLea
         <div className="empty" role="alert">
           <p>No pudimos consultar tu pedido.</p>
           <button className="btn" onClick={() => setReload((n) => n + 1)}>Reintentar</button>
+          {another}
         </div>
       </div>
     );
@@ -232,12 +266,7 @@ function OrderView({ code, from, onLeave }: { code: string; from?: string; onLea
           <h1>{title}</h1>
           <p>{text}</p>
           <p className="note">Pedido {order.code}. Guarda este código y tu correo para consultarlo.</p>
-          {order.fulfilmentStatus === 'shipped' && (order.carrier || order.trackingNumber) && (
-            <p>
-              {[order.carrier && `Transportadora: ${order.carrier}.`, order.trackingNumber && `Guía: ${order.trackingNumber}.`]
-                .filter(Boolean).join(' ')}
-            </p>
-          )}
+          {order.fulfilmentStatus === 'shipped' && <Shipment order={order} />}
           {lookup.stale && !polling && (
             <p className="note" role="status">No pudimos actualizar el estado; este es el último que consultamos.</p>
           )}
@@ -261,17 +290,7 @@ function OrderView({ code, from, onLeave }: { code: string; from?: string; onLea
           {another}
           <Link className="link" to="/" viewTransition>Seguir comprando</Link>
         </div>
-        <section className="summary" aria-label="Resumen">
-          <ul className="summary-lines">
-            {order.items.map((i) => (
-              <li key={`${i.name}-${i.color}-${i.size}`}>
-                <span>{`${i.quantity} x ${lineName(i.name, i.color, i.size)}`}</span>
-                <span>{cop(i.unitPrice * i.quantity)}</span>
-              </li>
-            ))}
-          </ul>
-          <PriceRows subtotal={order.subtotal} discount={order.discount} shipping={order.shipping} total={order.total} />
-        </section>
+        <OrderSummary order={order} />
       </div>
     </div>
   );

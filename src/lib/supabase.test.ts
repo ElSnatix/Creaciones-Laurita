@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, test, vi } from 'vitest';
-import { supabaseBackend } from './supabase';
+import { ITEM_COLUMNS, ORDER_COLUMNS, supabaseBackend } from './supabase';
 
 const answering = (error: unknown) =>
   supabaseBackend({
@@ -99,4 +99,53 @@ test('S17: the catalogue is read with its colors and stock; a product without co
     { id: 'con-colores', name: 'n', category: 'Vestidos', audience: 'Niña', price: 1000, colors: [loaded('Rojo', false), loaded('Azul', true)] },
   ]);
   expect(query.select).toHaveBeenCalledWith(expect.stringContaining('product_colors'));
+});
+
+test('S19: own orders are read with the granted columns only, newest first, and say whether they expired', async () => {
+  expect(ORDER_COLUMNS).toBe(
+    'code, email, payment_status, fulfilment_status, stock_state, reserved_until, ' +
+      'subtotal_cop, discount_cop, shipping_cop, total_cop, created_at, carrier, tracking_number',
+  );
+  expect(ITEM_COLUMNS).toBe('name, color, size, quantity, list_price_cop, unit_price_cop');
+  const item = (name: string, color: string, size: string) =>
+    ({ name, color, size, quantity: 1, list_price_cop: 2000, unit_price_cop: 1000 });
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  const row = (code: string, payment_status: string, stock_state: string, reserved_until: string) => ({
+    code, email: 'a@example.com', payment_status, fulfilment_status: 'new', stock_state, reserved_until,
+    subtotal_cop: 4000, discount_cop: 2000, shipping_cop: 500, total_cop: 2500, created_at: '2030-01-01T10:00:00+00:00',
+    carrier: null, tracking_number: null,
+    order_items: [item('B', 'Azul', '8'), item('A', 'Rojo', '10'), item('A', 'Rojo', '8'), item('A', 'Azul', '12')],
+  });
+  const past = '2020-01-01T00:00:00.123456+00:00';
+  const data = [
+    row('open', 'pending', 'reserved', later),
+    row('late', 'pending', 'reserved', past),
+    row('released', 'declined', 'released', later),
+    row('paid', 'paid', 'sold', past),
+    row('voided', 'voided', 'released', past),
+  ];
+  const calls: unknown[][] = [];
+  const query: Record<string, unknown> = { then: (ok: (r: unknown) => void) => ok({ data, error: null }) };
+  for (const method of ['select', 'eq', 'order', 'limit'])
+    query[method] = (...args: unknown[]) => (calls.push([method, ...args]), query);
+  const from = vi.fn(() => query);
+  const backend = supabaseBackend({ auth: { onAuthStateChange: () => {} }, from } as unknown as SupabaseClient);
+  const orders = await backend.loadOrders('ana');
+  expect(from).toHaveBeenCalledWith('orders');
+  expect(calls).toEqual([
+    ['select', `${ORDER_COLUMNS}, order_items (${ITEM_COLUMNS})`],
+    ['eq', 'user_id', 'ana'],
+    ['order', 'created_at', { ascending: false }],
+    ['limit', 50],
+  ]);
+  expect(orders.map((o) => [o.code, o.expired])).toEqual(
+    [['open', false], ['late', true], ['released', true], ['paid', false], ['voided', false]],
+  );
+  const line = (name: string, color: string, size: string) => ({ name, color, size, quantity: 1, listPrice: 2000, unitPrice: 1000 });
+  expect(orders[0]).toEqual({
+    code: 'open', email: 'a@example.com', paymentStatus: 'pending', fulfilmentStatus: 'new', expired: false,
+    subtotal: 4000, discount: 2000, shipping: 500, total: 2500, createdAt: '2030-01-01T10:00:00+00:00',
+    carrier: null, trackingNumber: null,
+    items: [line('A', 'Azul', '12'), line('A', 'Rojo', '8'), line('A', 'Rojo', '10'), line('B', 'Azul', '8')],
+  });
 });

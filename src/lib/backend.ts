@@ -31,6 +31,8 @@ export type OrderStatus = {
   trackingNumber: string | null;
   items: { name: string; color: string; size: string; quantity: number; listPrice: number; unitPrice: number }[];
 };
+/** An order of the signed-in user; `email` is the buyer's, which opens it like a tracked one. */
+export type AccountOrder = OrderStatus & { email: string };
 export type ShortLine = LineKey & { available: number };
 
 /** Why the server did not create the order or the payment; `server_error` covers anything unexpected. */
@@ -64,4 +66,6 @@ export type Backend = {
   retryPayment(code: string, email: string): Promise<Checkout>;
   /** Null when no order has this code and email. */
   loadOrder(code: string, email: string): Promise<OrderStatus | null>;
+  /** The user's own orders, newest first, at most 50. */
+  loadOrders(userId: string): Promise<AccountOrder[]>;
 };

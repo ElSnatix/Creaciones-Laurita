@@ -1,11 +1,47 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { CheckoutError, type AuthState, type Backend, type Checkout, type OrderStatus } from './backend';
-import type { Product } from './catalog';
+import { CheckoutError, type AccountOrder, type AuthState, type Backend, type Checkout, type OrderStatus } from './backend';
+import { SIZES, type Product } from './catalog';
 
 type ColorRow = {
   name: string; swatch: string; image: string; image_alt: string; image_is_sample: boolean; sort_order: number;
   product_variants: { size: string; stock: number }[];
 };
+
+/** Only columns 0003 grants to signed-in users: asking for any other makes the query fail. */
+export const ORDER_COLUMNS =
+  'code, email, payment_status, fulfilment_status, stock_state, reserved_until, ' +
+  'subtotal_cop, discount_cop, shipping_cop, total_cop, created_at, carrier, tracking_number';
+export const ITEM_COLUMNS = 'name, color, size, quantity, list_price_cop, unit_price_cop';
+
+type ItemRow = { name: string; color: string; size: string; quantity: number; list_price_cop: number; unit_price_cop: number };
+type OrderRow = {
+  code: string; email: string; payment_status: OrderStatus['paymentStatus']; fulfilment_status: OrderStatus['fulfilmentStatus'];
+  stock_state: 'reserved' | 'released' | 'sold'; reserved_until: string; subtotal_cop: number; discount_cop: number;
+  shipping_cop: number; total_cop: number; created_at: string; carrier: string | null; tracking_number: string | null;
+  order_items: ItemRow[];
+};
+
+/** The same shape order_status() in 0003 answers with: same expiry rule, same order of articles. */
+const accountOrder = (row: OrderRow): AccountOrder => ({
+  code: row.code,
+  email: row.email,
+  paymentStatus: row.payment_status,
+  fulfilmentStatus: row.fulfilment_status,
+  expired: (row.payment_status === 'pending' || row.payment_status === 'declined') &&
+    (row.stock_state === 'released' || Date.parse(row.reserved_until) <= Date.now()),
+  subtotal: row.subtotal_cop,
+  discount: row.discount_cop,
+  shipping: row.shipping_cop,
+  total: row.total_cop,
+  createdAt: row.created_at,
+  carrier: row.carrier,
+  trackingNumber: row.tracking_number,
+  items: [...row.order_items]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.color.localeCompare(b.color) || SIZES.indexOf(a.size) - SIZES.indexOf(b.size))
+    .map((i) => ({
+      name: i.name, color: i.color, size: i.size, quantity: i.quantity, listPrice: i.list_price_cop, unitPrice: i.unit_price_cop,
+    })),
+});
 
 type Failure = { code?: string; name?: string };
 /** Answers Supabase only gives for emails that already exist; reporting them would reveal that. */
@@ -145,6 +181,17 @@ export function supabaseBackend(client: SupabaseClient): Backend {
     async loadOrder(code, email) {
       const { data } = check(await client.rpc('order_status', { p_code: code, p_email: email }));
       return (data as OrderStatus | null) ?? null;
+    },
+    async loadOrders(userId) {
+      const { data } = check(
+        await client
+          .from('orders')
+          .select(`${ORDER_COLUMNS}, order_items (${ITEM_COLUMNS})`)
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(50),
+      );
+      return ((data ?? []) as unknown as OrderRow[]).map(accountOrder);
     },
   };
 }

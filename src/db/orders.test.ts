@@ -8,6 +8,7 @@ import seed from '../../supabase/seed.sql?raw';
 import { DEPARTMENTS } from '../../supabase/functions/_shared/checkout.ts';
 import { SAMPLE_PRODUCTS, type Product } from '../lib/catalog';
 import { priceLines } from '../lib/pricing';
+import { ITEM_COLUMNS, ORDER_COLUMNS } from '../lib/supabase';
 import { STUB, as, serviceRpc, type Role } from '../test/supabaseStub';
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -189,6 +190,21 @@ test('a user reads only their own orders and items, without internal columns', a
   expect((await run('authenticated', 'select product_id from order_items', A)).rows).toEqual([{ product_id: 'vestido-globos' }]);
   for (const column of ['needs_attention', 'attention_reason', 'idempotency_key', 'request_hash'])
     await expect(run('authenticated', `select ${column} from orders`, A)).rejects.toThrow(/permission denied/);
+});
+
+test('S19: the columns the store reads for Mis pedidos are granted, for the own orders only', async () => {
+  const mineCode = await order(1, [GLOBOS], {}, A);
+  const other = await order(2, [line('conjunto-denim', '8', 1)], { email: 'bea@example.com' }, B);
+  const read = async (uid: string, filter: string) =>
+    (await run('authenticated', `select ${ORDER_COLUMNS} from orders where user_id = '${filter}' order by created_at desc limit 50`, uid)).rows;
+  const items = async (uid: string) =>
+    (await run('authenticated', `select o.code, ${ITEM_COLUMNS.split(', ').map((c) => `i.${c}`).join(', ')}
+      from order_items i join orders o on o.id = i.order_id`, uid)).rows;
+  expect((await read(A, A)).map((r) => r.code)).toEqual([mineCode]);
+  expect(await read(A, B)).toEqual([]);
+  expect((await read(B, B)).map((r) => r.code)).toEqual([other]);
+  expect((await items(A)).map((r) => r.code)).toEqual([mineCode]);
+  await expect(run('anon', `select ${ORDER_COLUMNS} from orders`)).rejects.toThrow(/permission denied/);
 });
 
 test('an order is priced by the server, keeps a snapshot, reserves stock and has an unguessable code', async () => {
