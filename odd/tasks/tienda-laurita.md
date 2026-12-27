@@ -28,6 +28,16 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - S13 Dress discount: "si se compran 3 vestidos o mas cada vestido queda 10.000 pesos colombianos mas barato." Confirmed by the user (L19, L23): counts dress and set (Conjuntos) units in one order across models and sizes, "Si los conjuntos cuentan", and sets are discounted like dresses; accessories neither count nor get the discount; shipping is unchanged; computed on the server like every price and shown in the bag and checkout.
 - S14 Password fields: "Al poner la contraseña tanto en registrar cuenta como iniciar sesión no sale el icono del ojo para ver que se esta escribiendo,ponlo. tambien no dice los requisitos de la contraseña". Rules chosen by the user: "6+, con mayuscula, caracter especial y numero". Lowercase is added because Supabase's strongest setting also requires it; symbols are Supabase's set.
 - S15 Auth emails: "me llego el correo pero esta en inglés y el nombre dice supabase auth, no se puede cambiarlo a español y que diga creaciones laurita no supabase auth?". Spanish templates in supabase/templates; sender name needs custom SMTP, user chose "Resend con dominio propio".
+- S16 Checkout hardening (parent, from the T5 review advisories in L24, not user words):
+  - a) A payment link never outlives the stock reservation: it expires at the earlier of 30 minutes and `reserved_until`.
+  - b) At most 3 open unpaid reserved orders per email or phone; the next one is refused without touching stock, with a clear message in the checkout. An idempotent replay is not a new order.
+  - c) SITE_URL must be https when the Wompi environment is prod.
+  - d) A failed token check of a signed-in user is logged (no token or personal data).
+  - e) Buyer fields and the idempotency key survive visiting the policy page and a reload in the same tab (sessionStorage), and are cleared once the order is done.
+  - f) After an order is created, an unpaid order stays reachable from the checkout and bag (link to /pedido/<code>), including when the shopper declines a changed total or comes back from Wompi.
+  - g) When the stored key belongs to an expired order, the next submission uses a new key instead of failing forever.
+  - h) A failed background check of an order keeps the loaded order on screen and keeps checking within the same limit.
+  - i) A payment retry refused because the order is paid, expired or not payable shows the reloaded state, not the generic try-again error.
 
 ## Tasks
 - [x] T1 Visual directions for the home page; user picks one (S1-S3, S5, S7) — inline — done, user chose 03-catalogo
@@ -37,6 +47,7 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - [ ] T5 Checkout and Wompi, server-side prices, signed webhooks (S6) (S12) (S13) — built and independently verified, commits 9067674, 07aebcf, 105fed2; native review blocked (L21), high risk: security
 - [x] T8 Password eye toggle and rules (S14) — inline, commit 5749812
 - [-] T9 Spanish auth emails and Resend sender (S15) — DROPPED by the user (L23); templates and README steps from f6122f7 stay in the repo, unused
+- [ ] T10 Checkout hardening (S16) — in progress, route: gentle-ai-worker (context backstop), high risk: security
 - [ ] T6 Order tracking (S1) (S12) — pending
 - [ ] T7 Installable app and store packaging (S8) — pending
 
@@ -64,3 +75,4 @@ Branch: feature/tienda. Delivery: ask-on-risk. Test runner: Vitest + Testing Lib
 - L21 T5 evidence: worker suite 221/221 and build; parent rerun 221/221 and build exit 0. Independent verification (task my5a3y0d-2-27gi): S6, S12, S13 met; F1 should-fix (global default EXECUTE to PUBLIC on later functions) fixed test-first in 105fed2, RED 1 then GREEN 222/222; notes F2 idempotency key ignores the signed-in user, F3 pg_cron release unverified on Supabase (check cron.job 'release-reservations'), F4 unknown references answered 200, F5 shipping starts at 20000 per L18. Native review: first START refused (request context over the lens budget); second START created lineage review-0817a2f66ab5459f, then the reviewer capture was blocked because no model is configured for review-risk (forecast: pi_host_relay, 3 model runs, review-risk/resilience/reliability). 0002 is still not applied to Supabase.
 - L22 S14: RED 3 failed, GREEN 225/225, tsc clean, commit 5749812. Supabase dashboard must match: minimum length 6, requirements lowercase+uppercase+digits+symbols. Slice boundary 2: 12 commits, about 6800 authored lines on feature/tienda since main.
 - L23 User, verbatim: "Bueno olvida lo del email en español y que diga creaciones laurita 1.Si los conjuntos cuentan. 2.ya ajuste lo de la contraseña en el panel 3.olvuda el email. 4.olvida el dominio 5. ya te comento cuando lo modifique". S13 extended to sets (parent assumption: sets also get the discount): RED 2 failed, GREEN 227/227, tsc clean. Password settings done by the user in the dashboard. Review model: profiles.json has review-risk = claude-opus-5-6, but the review relay reads models.json, which does not exist; pending the user.
+- L24 User applied the model profile ("listo"). Native review review-0817a2f66ab5459f ran its 3 reviewers and reported approved, no blocking findings, for 7a55216..105fed2. Not acknowledged: HEAD had moved, so STATUS returned binding-drift for a new target. Commits after 105fed2 (including 7d6b58a, sets in the discount) are not covered. 14 advisories: unlimited free reservations (R1-001, R4-005), link outliving the reservation (R1-002, R4-001), http SITE_URL (R1-003), form lost on the policy page (R3-001), bag emptied before payment (R3-002), failed poll hides the order (R3-003, R4-004), generic error on a paid order (R3-004), stale idempotency key (R3-005, R4-002), key lost on reload (R4-003), silent token failure (R4-006). They become S16. The per-contact limit does not stop a script that changes emails: a challenge or per-client limit is still needed before launch.
