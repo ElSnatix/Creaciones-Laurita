@@ -120,6 +120,22 @@ create trigger keep_row before delete on public.store_settings
 create trigger keep_table before truncate on public.store_settings
   for each statement execute function public.keep_store_settings();
 
+-- Orders name their color and size. Renaming or deleting one while an unpaid order holds its stock
+-- would lose those units, so it is refused; changes to colors and products cascade here too.
+create function public.keep_reserved_variant() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if (tg_op = 'DELETE' or (new.product_id, new.color, new.size) is distinct from (old.product_id, old.color, old.size))
+    and exists (select 1 from public.order_items i join public.orders o on o.id = i.order_id
+      where i.product_id = old.product_id and i.color = old.color and i.size = old.size
+        and o.stock_state = 'reserved' and o.payment_status <> 'paid') then
+    raise exception '% % % has an open order: wait until it is paid or expires', old.product_id, old.color, old.size;
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+create trigger keep_reserved before update or delete on public.product_variants
+  for each row execute function public.keep_reserved_variant();
+
 create function public.flag_order(p_order uuid, p_reason text) returns void
 language sql security definer set search_path = '' as $$
   update public.orders set
@@ -515,6 +531,7 @@ $$;
 -- Postgres lets everyone execute a new function, and Supabase adds grants for the client roles.
 revoke all on function
   public.keep_store_settings(),
+  public.keep_reserved_variant(),
   public.flag_order(uuid, text),
   public.release_orders(uuid[]),
   public.release_expired_reservations(),

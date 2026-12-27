@@ -700,3 +700,31 @@ test('S17: a late approval takes stock again from the ordered color only', async
   expect(await apply('t1', 'APPROVED', a)).toBe('applied');
   expect([await stock(), await stock('vestido-globos', '8', 'Azul')]).toEqual([5, 3]);
 });
+
+test('a color or size with an unpaid open order cannot be renamed or deleted', async () => {
+  const code = await order(1, [line('vestido-globos', '8', 2, 'Azul')]);
+  for (const sql of [
+    "update product_colors set name = 'Celeste' where product_id = 'vestido-globos' and name = 'Azul'",
+    "delete from product_colors where product_id = 'vestido-globos' and name = 'Azul'",
+    "delete from product_variants where product_id = 'vestido-globos' and color = 'Azul' and size = '8'",
+    "delete from products where id = 'vestido-globos'",
+  ])
+    await rejects(() => db.query(sql), /has an open order/);
+  // Its stock, and any other color, can still change.
+  await db.exec(`begin;
+    update product_variants set stock = 9 where product_id = 'vestido-globos' and color = 'Azul' and size = '8';
+    update product_colors set name = 'Cereza' where product_id = 'vestido-globos' and name = 'Rojo'; rollback;`);
+  await expire(code);
+  await call('release_expired_reservations', {});
+  expect(await stock('vestido-globos', '8', 'Azul')).toBe(5);
+  await db.exec("begin; update product_colors set name = 'Celeste' where product_id = 'vestido-globos' and name = 'Azul'; rollback;");
+});
+
+test('a late payment takes only its own color', async () => {
+  const code = await order(1, [line('vestido-globos', '8', 2, 'Azul')]);
+  const paid = await attempt(code);
+  await expire(code);
+  await call('release_expired_reservations', {});
+  expect(await apply('late', 'APPROVED', paid)).toBe('applied');
+  expect([await stock('vestido-globos', '8', 'Azul'), await stock('vestido-globos', '8', 'Rojo')]).toEqual([3, 5]);
+});

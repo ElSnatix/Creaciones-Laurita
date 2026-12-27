@@ -259,3 +259,13 @@ test('S18: the footer and the privacy page show the legal name and NIT', () => {
     expect(text).toContain('NIT 63517158');
   }
 });
+
+test('with a size filter, a card shows and opens the first color that has it', async () => {
+  const globos = SAMPLE_PRODUCTS.find((p) => p.id === 'vestido-globos')!;
+  const [red, blue] = globos.colors;
+  open('/?talla=8', [{ ...globos, colors: [{ ...red, stock: { '8': 0, '10': 1 } }, blue] }]);
+  await userEvent.click(screen.getByRole('link', { name: new RegExp(blue.imageAlt) }));
+  await screen.findByRole('heading', { name: globos.name });
+  expect((screen.getByRole('radio', { name: 'Azul' }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole('radio', { name: '8' }) as HTMLInputElement).disabled).toBe(false);
+});

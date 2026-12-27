@@ -9,6 +9,7 @@ import { useShop } from '../state/shop';
 export function Home() {
   const { products, catalogStatus } = useShop();
   const [params, setParams] = useSearchParams();
+  const size = possibleFilters(params).get('talla');
   const results = filterProducts(products, params);
   const reset = () => setParams({}, { replace: true, preventScrollReset: true });
   const noAccessoriesYet = params.get('categoria') === 'Accesorios' && !products.some((p) => p.category === 'Accesorios');
@@ -31,7 +32,7 @@ export function Home() {
             {possibleFilters(params).size > 0 && <button className="link" onClick={reset}>Quitar filtros</button>}
           </div>
           {results.length > 0 ? (
-            <ul className="grid">{results.map((p) => <ProductCard key={p.id} product={p} />)}</ul>
+            <ul className="grid">{results.map((p) => <ProductCard key={p.id} product={p} size={size} />)}</ul>
           ) : noAccessoriesYet ? (
             <div className="empty">
               <h2>Balacas y toreros</h2>

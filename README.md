@@ -59,8 +59,8 @@ Valid sizes, written exactly like this:
 - Audience `Bebé`: `0-6 meses`, `6-12 meses`, `12-18 meses`, `18-24 meses`, `24-36 meses`.
 - Audience `Niña` and category `Conjuntos`: `4`, `6`, `8`, `10`, `12`, `14`, `16`.
 
-The database rejects a size that does not fit the product. Do not rename or delete a color while
-orders for it are unpaid: their reserved units could not be returned.
+The database rejects a size that does not fit the product, and refuses to rename or delete a color or
+size while an unpaid order holds it: wait until the order is paid or expires (two hours at most).
 
 ## Checkout and payments (Wompi)
 
