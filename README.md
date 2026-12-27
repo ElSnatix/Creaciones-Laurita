@@ -103,6 +103,7 @@ Setup, once the Wompi account exists:
    | Secret | Meaning |
    | --- | --- |
    | `WOMPI_PUBLIC_KEY` | Public key, `pub_test_...` (sandbox) or `pub_prod_...` (production); it also selects the Wompi API |
+   | `WOMPI_PRIVATE_KEY` | Private key of the same environment, `prv_test_...` or `prv_prod_...`; reads each transaction back from the Wompi API. Optional in the sandbox; without it production does not sell |
    | `WOMPI_INTEGRITY_SECRET` | Integrity secret, signs the checkout link |
    | `WOMPI_EVENTS_SECRET` | Events secret, verifies the event checksum |
    | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`). With a production key it must be `https`, or no order or payment link is created (Wompi events are still recorded) |

@@ -5,6 +5,8 @@ export type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{
 
 export type Config = {
   publicKey: string;
+  /** Reads transactions from the Wompi API. Never leaves the server. */
+  privateKey: string | null;
   integrity: string;
   events: string;
   siteUrl: string;
@@ -15,21 +17,25 @@ export type Config = {
 /** Null when anything is missing or malformed: the functions then refuse to work. */
 export function readConfig(env: Env): Config | null {
   const publicKey = env.WOMPI_PUBLIC_KEY ?? '';
+  const privateKey = env.WOMPI_PRIVATE_KEY || null;
   const integrity = env.WOMPI_INTEGRITY_SECRET ?? '';
   const events = env.WOMPI_EVENTS_SECRET ?? '';
   const siteUrl = (env.SITE_URL ?? '').replace(/\/+$/, '');
   const environment = publicKey.startsWith('pub_prod_') ? 'prod' : publicKey.startsWith('pub_test_') ? 'test' : null;
   if (!environment || !integrity || !events || !/^https?:\/\/[^\s?#]+$/.test(siteUrl)
+    || (privateKey && !privateKey.startsWith(`prv_${environment}_`))
     || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
   const apiUrl = environment === 'prod' ? 'https://production.wompi.co/v1' : 'https://sandbox.wompi.co/v1';
-  return { publicKey, integrity, events, siteUrl, apiUrl, environment };
+  return { publicKey, privateKey, integrity, events, siteUrl, apiUrl, environment };
 }
 
 /**
- * Real payments only return to an https address; the sandbox may use a local http one. Asked only
+ * Real payments need the private key: Wompi documents it as the only way to read a transaction, and
+ * a sale that cannot be confirmed must not start. They also only return to an https address; the sandbox may use a local http one. Asked only
  * where a payment link is made: events about money already paid are recorded either way.
  */
-export const canSellFrom = (config: Config) => config.environment !== 'prod' || config.siteUrl.startsWith('https://');
+export const canSellFrom = (config: Config) =>
+  config.environment !== 'prod' || (config.privateKey !== null && config.siteUrl.startsWith('https://'));
 
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {

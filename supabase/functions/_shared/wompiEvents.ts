@@ -1,4 +1,4 @@
-import { isObject, json, readBody, readConfig, type Env, type Rpc } from './server.ts';
+import { isObject, json, readBody, readConfig, type Config, type Env, type Rpc } from './server.ts';
 import { eventChecksum, timingSafeEqual } from './signature.ts';
 
 export type EventDeps = {
@@ -15,10 +15,11 @@ const TRANSACTION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 type Transaction = { id: string; status: string; reference: string; amount_in_cents: number; currency: string };
 
-async function readTransaction(deps: EventDeps, apiUrl: string, id: string): Promise<Transaction> {
+async function readTransaction(deps: EventDeps, { apiUrl, privateKey }: Config, id: string): Promise<Transaction> {
   const response = await deps.fetch(`${apiUrl}/transactions/${id}`, {
     signal: AbortSignal.timeout(deps.timeoutMs ?? 8000),
     redirect: 'error',
+    headers: privateKey ? { authorization: `Bearer ${privateKey}` } : {},
   });
   if (!response.ok) throw new Error('api status');
   const { data } = await response.json();
@@ -62,7 +63,7 @@ export async function handleWompiEvent(request: Request, deps: EventDeps): Promi
 
   let transaction: Transaction;
   try {
-    transaction = await readTransaction(deps, config.apiUrl, id);
+    transaction = await readTransaction(deps, config, id);
   } catch {
     deps.log(`wompi-events: could not read transaction ${id}`);
     return json(502, { error: 'transaction_unavailable' });

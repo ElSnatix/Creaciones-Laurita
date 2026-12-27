@@ -383,7 +383,7 @@ test('both functions work against the real database functions', async () => {
 }, 60_000);
 
 test('S16c: the production environment needs an https site address', async () => {
-  const prod = { ...ENV, WOMPI_PUBLIC_KEY: 'pub_prod_abc' };
+  const prod = { ...ENV, WOMPI_PUBLIC_KEY: 'pub_prod_abc', WOMPI_PRIVATE_KEY: 'prv_prod_value' };
   const status = async (env: typeof ENV) => (await handleCreateOrder(post(ORDER), createDeps(env))).status;
   expect(await status({ ...prod, SITE_URL: 'http://tienda.example' })).toBe(500);
   expect(await status(prod)).toBe(200);
@@ -433,4 +433,32 @@ test('a store on this computer sends no return address: Wompi refuses links with
     expect(url.searchParams.get('signature:integrity')).toMatch(/^[0-9a-f]{64}$/);
   }
   expect((await link('https://tienda.example')).searchParams.get('redirect-url')).toBe(`https://tienda.example/pedido/${ATTEMPT.code}`);
+});
+
+test('the private key goes only to Wompi, to read the transaction', async () => {
+  const deps = eventDeps(undefined, { ...ENV, WOMPI_PRIVATE_KEY: 'prv_test_value' });
+  const response = await handleWompiEvent(event(await signed()), deps);
+  expect(response.status).toBe(200);
+  expect(await response.text()).not.toContain('prv_test_value');
+  const [url, init] = deps.fetch.mock.calls[0];
+  expect(url).toBe('https://sandbox.wompi.co/v1/transactions/1-2-3');
+  expect(new Headers(init.headers).get('authorization')).toBe('Bearer prv_test_value');
+  // A redirect would carry the key elsewhere.
+  expect(init.redirect).toBe('error');
+  expect(JSON.stringify(deps.log.mock.calls)).not.toContain('prv_test_value');
+});
+
+test('the sandbox works without the private key', async () => {
+  const deps = eventDeps();
+  expect((await handleWompiEvent(event(await signed()), deps)).status).toBe(200);
+  expect(new Headers(deps.fetch.mock.calls[0][1].headers).has('authorization')).toBe(false);
+});
+
+test('production does not sell without its private key, and keys of two environments never mix', async () => {
+  const prod = { ...ENV, WOMPI_PUBLIC_KEY: 'pub_prod_abc' };
+  const status = async (env: Record<string, string | undefined>) => (await handleCreateOrder(post(ORDER), createDeps(env))).status;
+  expect(await status(prod)).toBe(500);
+  expect(await status({ ...prod, WOMPI_PRIVATE_KEY: 'prv_test_value' })).toBe(500);
+  expect(await status({ ...ENV, WOMPI_PRIVATE_KEY: 'prv_prod_value' })).toBe(500);
+  expect(await status({ ...prod, WOMPI_PRIVATE_KEY: 'prv_prod_value' })).toBe(200);
 });
