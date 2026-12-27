@@ -113,7 +113,9 @@ Setup, once the Wompi account exists:
 4. In the Wompi dashboard set the events URL to
    `https://<project-ref>.supabase.co/functions/v1/wompi-events`, for sandbox and for production.
    Wompi retries any answer other than 200 (after 30 minutes, 3 hours and 24 hours).
-5. Test the whole flow with sandbox keys before switching to production keys.
+5. Test the whole flow with sandbox keys before switching to production keys. With a local `SITE_URL`
+   the link carries no return address, because Wompi refuses local ones: after paying, go back to the
+   store and open `/rastrear` or the pending order in the bag.
 
 Orders that need the owner's attention (a different amount or currency, a second approved payment,
 a voided payment, or a payment approved after the stock was released with nothing left) are marked

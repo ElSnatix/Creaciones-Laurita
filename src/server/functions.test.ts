@@ -423,3 +423,14 @@ test('S16m: an http site address blocks prod orders but signed events are still 
   expect((await handleWompiEvent(event(await signed({ environment: 'prod' })), deps)).status).toBe(200);
   expect(deps.rpc.mock.calls).toEqual([APPLIED]);
 });
+
+test('a store on this computer sends no return address: Wompi refuses links with a local one', async () => {
+  const link = async (site: string) =>
+    new URL((await answer(await handleCreateOrder(post(ORDER), createDeps({ ...ENV, SITE_URL: site })))).body.checkoutUrl);
+  for (const site of ['http://127.0.0.1:5173', 'http://localhost:5173/']) {
+    const url = await link(site);
+    expect(url.searchParams.has('redirect-url')).toBe(false);
+    expect(url.searchParams.get('signature:integrity')).toMatch(/^[0-9a-f]{64}$/);
+  }
+  expect((await link('https://tienda.example')).searchParams.get('redirect-url')).toBe(`https://tienda.example/pedido/${ATTEMPT.code}`);
+});

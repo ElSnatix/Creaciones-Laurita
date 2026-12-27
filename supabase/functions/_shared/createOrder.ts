@@ -68,6 +68,9 @@ type Attempt = {
   code: string; reference: string; amount_cents: number; currency: string; expires_at: string; total_cop: number;
 };
 
+/** Wompi's firewall answers 403 to any link whose return address is a local one. */
+const LOCAL_SITE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/;
+
 /** Wompi Web Checkout link. No buyer data goes in it. */
 async function checkoutUrl(config: Config, attempt: Attempt): Promise<string> {
   const signature = await integritySignature(
@@ -85,9 +88,10 @@ async function checkoutUrl(config: Config, attempt: Attempt): Promise<string> {
     'amount-in-cents': String(attempt.amount_cents),
     reference: attempt.reference,
     'signature:integrity': signature,
-    'redirect-url': `${config.siteUrl}/pedido/${attempt.code}`,
     'expiration-time': attempt.expires_at,
   });
+  // Optional for Wompi: without it the shopper stays on Wompi's own result page.
+  if (!LOCAL_SITE.test(config.siteUrl)) query.set('redirect-url', `${config.siteUrl}/pedido/${attempt.code}`);
   return `https://checkout.wompi.co/p/?${query}`;
 }
 
