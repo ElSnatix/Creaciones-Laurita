@@ -591,3 +591,132 @@ test.each([
   expect(screen.queryByText(/No pudimos abrir el pago/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Intentar pagar de nuevo' })).toBeNull();
 });
+
+const stocked = (units: number) => [{ ...SAMPLE_PRODUCTS[3], stock: { 8: units, 10: 5 } }];
+const sent = (backend: ReturnType<typeof fakeBackend>['backend']) => backend.createOrder.mock.calls.map(([request]) => request);
+
+/** A first submission whose answer never arrives, then a reload with `after` units left. */
+async function lostThenReload(before: number, after: number) {
+  onDevice(line('vestido-globos', 8, 2));
+  const { backend } = fakeBackend();
+  backend.loadProducts.mockResolvedValue(stocked(before));
+  backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  await screen.findByRole('alert');
+  cleanup();
+  backend.loadProducts.mockResolvedValue(stocked(after));
+  open('/comprar', backend);
+  return backend;
+}
+
+test.each([[3, 1], [2, 0]])('S16j: with stock %i then %i the lost submission is resent unchanged', async (before, after) => {
+  const backend = await lostThenReload(before, after);
+  await screen.findByLabelText('Nombre completo');
+  expect(screen.getByRole('region', { name: 'Resumen' }).textContent).toContain('2 x Vestido Globos, talla 8');
+  screen.getByText(/Vamos a continuar con el pedido que ya enviaste/);
+  expect(screen.queryByText(/está agotada|quedan 1/)).toBeNull();
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(sent(backend)[1]).toEqual(sent(backend)[0]);
+  expect(deviceBag()).toEqual([]);
+});
+
+test('S16j: a bag the shopper really changed is a new submission', async () => {
+  const backend = await lostThenReload(3, 3);
+  await screen.findByLabelText('Nombre completo');
+  cleanup();
+  onDevice(line('vestido-globos', 8, 1));
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(sent(backend)[1].lines).toEqual([line('vestido-globos', 8, 1)]);
+  expect(keys(backend)[1]).not.toBe(keys(backend)[0]);
+});
+
+test('S16j: once the server says there was no order, the bag as it is now can be ordered', async () => {
+  const backend = await lostThenReload(3, 1);
+  backend.createOrder.mockRejectedValueOnce(
+    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 1 }]),
+  );
+  await screen.findByLabelText('Nombre completo');
+  await press(PAY);
+  expect((await screen.findByRole('alert')).textContent).toContain('quedan 1.');
+  await press(PAY);
+  await waitFor(() => expect(leaveTo).toHaveBeenCalled());
+  expect(sent(backend)[2].lines).toEqual([line('vestido-globos', 8, 1)]);
+  expect(keys(backend)[2]).not.toBe(keys(backend)[0]);
+});
+
+test('S16j: a sold-out refusal of a resent order is explained with a way back to the bag', async () => {
+  const backend = await lostThenReload(2, 0);
+  backend.createOrder.mockRejectedValueOnce(
+    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 0 }]),
+  );
+  await screen.findByLabelText('Nombre completo');
+  await press(PAY);
+  expect((await screen.findByRole('alert')).textContent).toContain('está agotada.');
+  await userEvent.click(screen.getByRole('link', { name: 'Volver al bolso' }));
+  await screen.findByRole('heading', { name: 'Tu bolso' });
+});
+
+const purchaseData = () => {
+  sessionStorage.setItem('laurita.checkout', JSON.stringify({ buyer: { ...REQUEST_BUYER }, submission: null }));
+  known();
+};
+
+test('S16k: a sign-out clears the purchase data of this tab; a lost session does not', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  purchaseData();
+  const { backend, emit } = fakeBackend({}, ANA);
+  open('/bolso', backend);
+  await screen.findByRole('link', { name: `Ver mi pedido ${CHECKOUT.code}` });
+  act(() => emit({ user: null, recovery: false }));
+  expect(sessionStorage.length).toBe(2);
+  act(() => emit({ user: ANA, recovery: false }));
+  act(() => emit({ user: null, recovery: false, signedOut: true }));
+  expect(sessionStorage.length).toBe(0);
+  expect(orderLink()).toBeNull();
+});
+
+test('S16k: a sign-out made in another tab empties the open checkout form too', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  purchaseData();
+  const { backend, emit } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 1)] } }, ANA);
+  open('/comprar', backend);
+  await screen.findByLabelText('Nombre completo');
+  expect(field('Nombre completo').value).toBe('Ana Pérez');
+  // What the other tab left behind; here the session is only seen to be gone.
+  localStorage.setItem('laurita.signed-out', JSON.stringify('ana'));
+  localStorage.removeItem('laurita.account');
+  onDevice(line('vestido-globos', 8, 1));
+  act(() => emit({ user: null, recovery: false }));
+  expect(sessionStorage.length).toBe(0);
+  expect(screen.queryByDisplayValue('Ana Pérez')).toBeNull();
+  expect(screen.queryByDisplayValue(ANA.email)).toBeNull();
+});
+
+test('S16l: viewing an older settled order keeps the link to the pending one', async () => {
+  known();
+  const { backend } = fakeBackend();
+  backend.loadOrder.mockResolvedValue(orderStatus({ code: '0000000000000001', paymentStatus: 'paid' }));
+  open('/pedido/0000000000000001', backend);
+  await userEvent.type(field('Correo'), 'ana@example.com');
+  await press('Ver mi pedido');
+  await screen.findByRole('heading', { name: 'Pago aprobado' });
+  await go('/bolso');
+  expect(orderLink()!.getAttribute('href')).toBe(ORDER_PATH);
+});
+
+test('S16n: the too-many-orders message offers WhatsApp', async () => {
+  onDevice(line('vestido-globos', 8, 1));
+  const { backend } = fakeBackend();
+  backend.createOrder.mockRejectedValue(new CheckoutError('too_many_open_orders'));
+  open('/comprar', backend);
+  await fill();
+  await press(PAY);
+  const link = within(await screen.findByRole('alert')).getByRole('link', { name: 'escríbenos por WhatsApp' });
+  expect(link.getAttribute('href')).toContain('wa.me');
+});

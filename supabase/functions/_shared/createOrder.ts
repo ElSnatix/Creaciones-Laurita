@@ -1,5 +1,5 @@
 import { MAX_LINES, buyerErrors, cleanBuyer, isEmail, type Buyer } from './checkout.ts';
-import { isObject, json, readBody, readConfig, type Config, type Env, type Rpc, type RpcError } from './server.ts';
+import { canSellFrom, isObject, json, readBody, readConfig, type Config, type Env, type Rpc, type RpcError } from './server.ts';
 import { integritySignature } from './signature.ts';
 
 export type CreateOrderDeps = {
@@ -125,7 +125,7 @@ export async function handleCreateOrder(request: Request, deps: CreateOrderDeps)
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
   const config = readConfig(deps.env);
-  if (!config) {
+  if (!config || !canSellFrom(config)) {
     deps.log('create-order: configuration missing');
     return reply(500, { error: 'not_configured' });
   }

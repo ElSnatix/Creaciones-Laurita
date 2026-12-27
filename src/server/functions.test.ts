@@ -387,7 +387,6 @@ test('S16c: the production environment needs an https site address', async () =>
   expect(await status(prod)).toBe(200);
   // The sandbox may run against a local site.
   expect(await status({ ...ENV, SITE_URL: 'http://localhost:5173' })).toBe(200);
-  await rejected(await signed({ environment: 'prod' }), 500, eventDeps(undefined, { ...prod, SITE_URL: 'http://tienda.example' }));
 });
 
 const jwt = (role: string) => `head.${btoa(JSON.stringify({ role, email: BUYER.email }))}.sign`;
@@ -410,4 +409,15 @@ test('S16d: guests, who send the public key, are not logged', async () => {
     expect((await handleCreateOrder(post(ORDER, { authorization: `Bearer ${token}` }), deps)).status).toBe(200);
     expect(deps.log).not.toHaveBeenCalled();
   }
+});
+
+test('S16m: an http site address blocks prod orders but signed events are still recorded', async () => {
+  const env = { ...ENV, WOMPI_PUBLIC_KEY: 'pub_prod_abc', SITE_URL: 'http://tienda.example' };
+  const create = createDeps(env);
+  for (const body of [ORDER, { code: ATTEMPT.code, email: BUYER.email }])
+    expect(await answer(await handleCreateOrder(post(body), create))).toEqual({ status: 500, body: { error: 'not_configured' } });
+  expect(create.rpc).not.toHaveBeenCalled();
+  const deps = eventDeps(undefined, env);
+  expect((await handleWompiEvent(event(await signed({ environment: 'prod' })), deps)).status).toBe(200);
+  expect(deps.rpc.mock.calls).toEqual([APPLIED]);
 });

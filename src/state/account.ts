@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { parseBag } from '../lib/bag';
 import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
+import { forgetPurchase } from '../lib/session';
 import { EMPTY, apply, diff, mergeWithEdits, merge, parseFavorites, parseSaved, type Saved } from '../lib/saved';
 
 /**
@@ -69,6 +70,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
   });
   const [syncError, setSyncError] = useState<SyncError>(null);
   const [attempt, setAttempt] = useState(0);
+  const [purchase, setPurchase] = useState(0);
 
   // Refs are updated at once, so quick successive events never work from stale values.
   const current = useRef(saved);
@@ -89,6 +91,12 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
   function remember(next: Owner | null) {
     owner.current = next;
     store('laurita.account', next);
+  }
+
+  /** Someone left on purpose: the checkout data of this tab goes with them. */
+  function forget() {
+    forgetPurchase();
+    setPurchase((n) => n + 1);
   }
 
   /**
@@ -155,6 +163,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
     if (!backend) return;
     return backend.subscribeAuth(({ user, recovery, signedOut }) => {
       const own = owner.current;
+      if (signedOut) forget();
       if (own && own.owner === user?.id && own.parked) {
         // The owner is back: their unsaved data returns, plus what was picked meanwhile.
         commit(merge(current.current, own.parked));
@@ -162,11 +171,13 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
       } else if (own && own.owner !== user?.id) {
         // Account data is never shown to a visitor or to someone else.
         if (user || signedOut) {
+          if (!signedOut) forget();
           // While parked, what is on screen belongs to the visitor and stays.
           if (!own.parked) commit(EMPTY);
           remember(null);
           store('laurita.signed-out', own.owner);
         } else if (leftInAnotherTab(own.owner)) {
+          forget();
           owner.current = null;
           commit(readDevice());
         } else if (!own.parked) park(own);
@@ -213,6 +224,8 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
 
   return {
     saved,
+    /** Changes whenever the tab's purchase data is dropped, so open forms start over. */
+    purchase,
     /** The latest value, even before React has rendered it. */
     latest: () => current.current,
     update(change: (now: Saved) => Saved) {

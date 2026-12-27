@@ -643,3 +643,13 @@ test('S16b: submissions for one email or phone wait for each other', async () =>
   // The idempotency value, the email and the phone.
   expect(locks).toBe(3);
 });
+
+test('S16b: email case and space variants, and a phone on its own, share the limit of 3', async () => {
+  const one_ = [line('vestido-globos', 8, 1)];
+  const emails = ['  Ana@Example.com ', 'ANA@EXAMPLE.COM', 'ana@example.com'];
+  for (const [i, email] of emails.entries()) await order(i + 1, one_, { email, phone: `300000000${i}` });
+  await rejects(() => order(4, one_, { email: ' aNa@example.COM', phone: '3000000009' }), /^too_many_open_orders$/);
+  for (const n of [5, 6, 7]) await order(n, [line('conjunto-denim', 8, 1)], { email: `q${n}@example.com`, phone: '3111111111' });
+  await rejects(() => order(8, one_, { email: 'q8@example.com', phone: '3111111111' }), /^too_many_open_orders$/);
+  expect([await stock(), await stock('conjunto-denim')]).toEqual([2, 2]);
+});

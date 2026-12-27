@@ -19,13 +19,17 @@ export function readConfig(env: Env): Config | null {
   const events = env.WOMPI_EVENTS_SECRET ?? '';
   const siteUrl = (env.SITE_URL ?? '').replace(/\/+$/, '');
   const environment = publicKey.startsWith('pub_prod_') ? 'prod' : publicKey.startsWith('pub_test_') ? 'test' : null;
-  // Real payments only return to an https address; the sandbox may use a local http one.
-  const site = environment === 'prod' ? /^https:\/\/[^\s?#]+$/ : /^https?:\/\/[^\s?#]+$/;
-  if (!environment || !integrity || !events || !site.test(siteUrl)
+  if (!environment || !integrity || !events || !/^https?:\/\/[^\s?#]+$/.test(siteUrl)
     || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
   const apiUrl = environment === 'prod' ? 'https://production.wompi.co/v1' : 'https://sandbox.wompi.co/v1';
   return { publicKey, integrity, events, siteUrl, apiUrl, environment };
 }
+
+/**
+ * Real payments only return to an https address; the sandbox may use a local http one. Asked only
+ * where a payment link is made: events about money already paid are recorded either way.
+ */
+export const canSellFrom = (config: Config) => config.environment !== 'prod' || config.siteUrl.startsWith('https://');
 
 export const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {

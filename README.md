@@ -49,7 +49,8 @@ in 30 minutes, or when the reservation ends if that is sooner. One email or phon
 add a challenge or a per-client limit before launch.
 
 The browser tab keeps the unfinished checkout form (in `sessionStorage`, cleared when the order is
-created) and links back to its unpaid order from the bag and the checkout. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
+created, and in every open tab on sign-out) and links back to its unpaid order from the bag and the
+checkout. Wompi returns the shopper to `/pedido/<code>`, which only shows what the server
 recorded: a payment counts only when Wompi's signed event arrives and the transaction read back
 from the Wompi API matches the order's amount and currency.
 
@@ -80,7 +81,7 @@ Setup, once the Wompi account exists:
    | `WOMPI_PUBLIC_KEY` | Public key, `pub_test_...` (sandbox) or `pub_prod_...` (production); it also selects the Wompi API |
    | `WOMPI_INTEGRITY_SECRET` | Integrity secret, signs the checkout link |
    | `WOMPI_EVENTS_SECRET` | Events secret, verifies the event checksum |
-   | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`). Must be `https` with a production key |
+   | `SITE_URL` | Public address of the store, e.g. `https://<domain>` (Wompi returns to `<SITE_URL>/pedido/<code>`). With a production key it must be `https`, or no order or payment link is created (Wompi events are still recorded) |
    | `ALLOWED_ORIGINS` | Comma-separated origins allowed to call create-order (the store's web addresses) |
 
    `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided to Edge Functions by Supabase. If any

@@ -4,11 +4,17 @@
  */
 import type { Buyer } from '../../supabase/functions/_shared/checkout.ts';
 
+import { parseBag, type BagLine } from './bag';
+
 const ORDER = 'laurita.order';
 const CHECKOUT = 'laurita.checkout';
 
-/** The same submission keeps its value, so a retry never creates a second order. */
-export type Submission = { fingerprint: string; key: string };
+/**
+ * A submission the server may already have turned into an order. It is resent with the same value
+ * and lines while the buyer and the bag are unchanged, whatever the stock says by then: the
+ * shopper's own reservation may be what lowered it.
+ */
+export type Submission = { key: string; bag: string; buyer: string; lines: BagLine[] };
 /** `done` marks an order that no longer waits for a payment. */
 export type KnownOrder = { code: string; email: string; done?: boolean };
 
@@ -48,8 +54,12 @@ export function savedCheckout(empty: Buyer): { buyer: Buyer; submission: Submiss
       return [field, typeof stored === typeof initial ? stored : initial];
     }),
   ) as Buyer;
-  const { fingerprint, key } = value?.submission ?? {};
-  const submission = typeof fingerprint === 'string' && typeof key === 'string' ? { fingerprint, key } : null;
+  const { key, bag, buyer: sentBuyer, lines: stored } = value?.submission ?? {};
+  const lines = parseBag(stored);
+  const submission =
+    typeof key === 'string' && typeof bag === 'string' && typeof sentBuyer === 'string' && lines.length
+      ? { key, bag, buyer: sentBuyer, lines }
+      : null;
   return { buyer, submission };
 }
 

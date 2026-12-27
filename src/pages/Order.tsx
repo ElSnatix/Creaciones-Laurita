@@ -48,6 +48,11 @@ function outcome(order: OrderStatus): { title: string; text: string } {
  * what the server recorded from Wompi's own events.
  */
 export function Order() {
+  // A sign-out drops the earlier buyer's order, and stops checking it.
+  return <OrderView key={useShop().purchase} />;
+}
+
+function OrderView() {
   const { code = '' } = useParams();
   const { backend } = useShop();
   const [email, setEmail] = useState<string | null>(() => {
@@ -69,7 +74,9 @@ export function Order() {
       (order) => {
         if (!live) return;
         if (!order) return setLookup({ kind: 'not_found' });
-        rememberOrder(code, email, !payable(order));
+        // An older settled order never takes the place of another one still waiting for its payment.
+        const known = knownOrder();
+        if (payable(order) || !known || known.code === code || known.done) rememberOrder(code, email, !payable(order));
         setLookup({ kind: 'ready', order });
       },
       // A failed check keeps the order on screen. The new object schedules the next one.

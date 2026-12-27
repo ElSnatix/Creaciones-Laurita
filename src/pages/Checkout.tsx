@@ -37,6 +37,16 @@ const STALE: Record<string, string> = {
   not_payable: 'Tu pedido anterior ya no se puede pagar.',
 };
 
+/** Refusals that prove no order exists for the value sent: the server looks for one first. */
+const NO_ORDER = [
+  'insufficient_stock', 'invalid_buyer', 'invalid_request', 'invalid_lines', 'shipping_not_configured',
+  'nothing_to_pay', 'too_many_open_orders',
+];
+
+/** The bag as the shopper left it, before stock caps it. */
+const bagKeyOf = (bag: BagLine[]) =>
+  JSON.stringify(bag.map((l) => JSON.stringify([l.productId, l.size, l.quantity])).sort());
+
 const lineName = (name: string, size: number) => `${name}, talla ${size}`;
 
 function failureText(failure: CheckoutError, name: (l: ShortLine) => string): ReactNode {
@@ -61,7 +71,14 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string): Re
     case 'nothing_to_pay':
       return <p>Este pedido no tiene un valor a pagar en línea. Escríbenos por WhatsApp y te ayudamos.</p>;
     case 'too_many_open_orders':
-      return <p>Ya tienes 3 pedidos sin pagar. Paga uno de ellos o espera a que venza para hacer otro.</p>;
+      return (
+        <p>
+          Ya tienes 3 pedidos sin pagar. Paga uno de ellos, espera a que venza o{' '}
+          <a href={whatsappUrl('Hola, tengo 3 pedidos sin pagar y quiero hacer otro.')} target="_blank" rel="noreferrer">
+            escríbenos por WhatsApp
+          </a>.
+        </p>
+      );
     case 'order_expired':
     case 'already_paid':
     case 'not_payable':
@@ -74,6 +91,11 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string): Re
 }
 
 export function Checkout() {
+  // A sign-out, here or in another tab, starts the form over without the earlier buyer's data.
+  return <CheckoutForm key={useShop().purchase} />;
+}
+
+function CheckoutForm() {
   const { backend, products, catalogStatus, bag, user, changeQuantity, saveNow, reloadCatalog } = useShop();
   const navigate = useNavigate();
   const [shipping, setShipping] = useState<Shipping>({ status: 'loading' });
@@ -132,6 +154,18 @@ export function Checkout() {
     return product ? [{ ...line, requested: line.quantity, quantity: availableOf(line, product), product }] : [];
   });
   const buyable = known.filter((l) => l.quantity > 0);
+  const bagKey = bagKeyOf(bag);
+  const pending = submission.current?.bag === bagKey ? submission.current : null;
+  const resend = pending?.buyer === JSON.stringify(cleanBuyer(buyer)) ? pending : null;
+  // What a pending submission holds stays on screen even if nothing seems to be left.
+  const held = resend ?? (buyable.length ? null : pending);
+  const items = held
+    ? held.lines.flatMap((line) => {
+        const product = products.find((p) => p.id === line.productId);
+        return product ? [{ ...line, product }] : [];
+      })
+    : buyable;
+  const nameOf = (l: ShortLine) => lineName(products.find((p) => p.id === l.productId)?.name ?? l.productId, l.size);
 
   if (catalogStatus !== 'ready' && bag.length)
     return (
@@ -141,7 +175,19 @@ export function Checkout() {
       </div>
     );
 
-  if (!buyable.length)
+  if (!items.length && failure)
+    return (
+      <div className="wrap page">
+        <h1>Finalizar la compra</h1>
+        <div className="empty">
+          <div className="error" role="alert">{failureText(failure, nameOf)}</div>
+          <Link className="btn" to="/bolso" viewTransition>Volver al bolso</Link>
+          <OpenOrder />
+        </div>
+      </div>
+    );
+
+  if (!items.length)
     return (
       <div className="wrap page">
         <div className="empty">
@@ -168,7 +214,7 @@ export function Checkout() {
       </div>
     );
 
-  const message = ['Hola, quiero comprar:', ...buyable.map((l) => `${l.quantity} x ${lineName(l.product.name, l.size)}`)].join('\n');
+  const message = ['Hola, quiero comprar:', ...items.map((l) => `${l.quantity} x ${lineName(l.product.name, l.size)}`)].join('\n');
   if (shipping.cost === null)
     return (
       <div className="wrap page">
@@ -181,9 +227,7 @@ export function Checkout() {
       </div>
     );
 
-  const priced = priceLines(buyable, shipping.cost);
-  const lines: BagLine[] = buyable.map(({ productId, size, quantity }) => ({ productId, size, quantity }));
-  const nameOf = (l: ShortLine) => lineName(products.find((p) => p.id === l.productId)?.name ?? l.productId, l.size);
+  const priced = priceLines(items, shipping.cost);
   const shown = errors ?? {};
 
   const change = <K extends keyof Buyer>(key: K, value: Buyer[K]) => {
@@ -205,17 +249,23 @@ export function Checkout() {
       return;
     }
     const clean = cleanBuyer(buyer);
-    const fingerprint = JSON.stringify([clean, lines]);
-    if (submission.current?.fingerprint !== fingerprint) submission.current = { fingerprint, key: newKey() };
+    const sent: Submission = resend ?? {
+      key: newKey(),
+      bag: bagKey,
+      buyer: JSON.stringify(clean),
+      lines: items.map(({ productId, size, quantity }) => ({ productId, size, quantity })),
+    };
+    submission.current = sent;
     // Kept before sending: a reload while waiting must not lead to a second order.
-    saveCheckout(buyer, submission.current);
+    saveCheckout(buyer, sent);
     sending.current = true;
     setBusy(true);
     try {
-      const result = await backend!.createOrder({ idempotencyKey: submission.current.key, buyer: clean, lines });
+      const result = await backend!.createOrder({ idempotencyKey: sent.key, buyer: clean, lines: sent.lines });
       if (!isWompiCheckout(result.checkoutUrl)) throw new CheckoutError('wompi_link');
       // The order exists and holds the stock: what was bought leaves the bag.
-      for (const l of buyable) changeQuantity(l.product, l.size, 0);
+      for (const l of items) changeQuantity(l.product, l.size, 0);
+      submission.current = null;
       rememberOrder(result.code, clean.email);
       clearCheckout();
       const changed = result.totalCop !== priced.total;
@@ -224,7 +274,7 @@ export function Checkout() {
       if (!changed) leaveTo(result.checkoutUrl);
     } catch (error) {
       const refusal = error instanceof CheckoutError ? error : new CheckoutError('server_error');
-      if (refusal.reason === 'idempotency_conflict' || Object.hasOwn(STALE, refusal.reason)) {
+      if (refusal.reason === 'idempotency_conflict' || Object.hasOwn(STALE, refusal.reason) || NO_ORDER.includes(refusal.reason)) {
         submission.current = null;
         saveCheckout(buyer, null);
       }
@@ -247,7 +297,8 @@ export function Checkout() {
       {fieldError(key)}
     </div>
   );
-  const notices = known.filter((l) => l.quantity < l.requested);
+  const short = known.filter((l) => l.quantity < l.requested);
+  const notices = held ? [] : short;
 
   return (
     <div className="wrap page">
@@ -255,6 +306,9 @@ export function Checkout() {
       <OpenOrder />
       <div className="checkout">
         <form className="account-form" onSubmit={submit} noValidate>
+          {held && !!short.length && (
+            <p className="note">Vamos a continuar con el pedido que ya enviaste, con las mismas unidades.</p>
+          )}
           {!!notices.length && (
             <ul className="notice-list">
               {notices.map((l) => (

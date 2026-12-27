@@ -7,7 +7,7 @@ import { useCatalog, type CatalogStatus } from './catalog';
 
 type Account = ReturnType<typeof useAccount>;
 
-type Shop = Pick<Account, 'user' | 'recovery' | 'authKnown' | 'syncError' | 'retrySync' | 'saveNow'> & {
+type Shop = Pick<Account, 'purchase' | 'user' | 'recovery' | 'authKnown' | 'syncError' | 'retrySync' | 'saveNow'> & {
   /** Null when accounts are not configured. */
   backend: Backend | null;
   products: Product[];
@@ -37,6 +37,7 @@ export function ShopProvider({ children, products: examples = SAMPLE_PRODUCTS, b
     catalogStatus: status,
     reloadCatalog: reload,
     user: account.user,
+    purchase: account.purchase,
     recovery: account.recovery,
     authKnown: account.authKnown,
     syncError: account.syncError,
