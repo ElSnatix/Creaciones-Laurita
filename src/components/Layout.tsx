@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { PHONE_DISPLAY, PHONE_URL, whatsappUrl } from '../lib/format';
+import { LEGAL_NAME, NIT, PHONE_DISPLAY, PHONE_URL, whatsappUrl } from '../lib/format';
 import { useShop } from '../state/shop';
 import { Icon, type IconName } from './Icon';
 
@@ -111,6 +111,7 @@ export function Layout() {
             <h2>¿Dudas con la talla?</h2>
             <p>Escríbenos o llámanos al {PHONE_DISPLAY}.</p>
             <Link className="note" to="/privacidad" viewTransition>Tratamiento de datos personales</Link>
+            <p className="note">{LEGAL_NAME} · NIT {NIT}</p>
           </div>
           <div className="actions">
             <a className="btn" href={whatsappUrl()} target="_blank" rel="noreferrer"><Icon name="whatsapp" />Escribir por WhatsApp</a>

@@ -18,8 +18,8 @@ type Shop = Pick<Account, 'purchase' | 'user' | 'recovery' | 'authKnown' | 'sync
   bag: BagLine[];
   bagCount: number;
   /** Returns false when stock does not allow another unit. */
-  addToBag: (product: Product, size: number) => boolean;
-  changeQuantity: (product: Product, size: number, quantity: number) => void;
+  addToBag: (product: Product, color: string, size: string) => boolean;
+  changeQuantity: (product: Product, color: string, size: string, quantity: number) => void;
 };
 
 const ShopContext = createContext<Shop | null>(null);
@@ -51,17 +51,18 @@ export function ShopProvider({ children, products: examples = SAMPLE_PRODUCTS, b
         ...s,
         favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id],
       })),
-    addToBag: (product, size) => {
+    addToBag: (product, color, size) => {
       const now = account.latest().bag;
-      const units = quantityOf(now, product.id, size);
-      const next = setQuantity(now, product, size, units + 1);
+      const variant = { productId: product.id, color, size };
+      const units = quantityOf(now, variant);
+      const next = setQuantity(now, product, color, size, units + 1);
       // A line holding more than the current stock is left as it is.
-      if (quantityOf(next, product.id, size) <= units) return false;
+      if (quantityOf(next, variant) <= units) return false;
       account.update((s) => ({ ...s, bag: next }));
       return true;
     },
-    changeQuantity: (product, size, quantity) =>
-      account.update((s) => ({ ...s, bag: setQuantity(s.bag, product, size, quantity) })),
+    changeQuantity: (product, color, size, quantity) =>
+      account.update((s) => ({ ...s, bag: setQuantity(s.bag, product, color, size, quantity) })),
   };
   return <ShopContext value={shop}>{children}</ShopContext>;
 }

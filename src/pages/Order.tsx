@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { isEmail } from '../../supabase/functions/_shared/checkout.ts';
 import { PriceRows } from '../components/PriceSummary';
 import { CheckoutError, type OrderStatus } from '../lib/backend';
+import { lineName } from '../lib/catalog';
 import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
 import { knownOrder, rememberOrder } from '../lib/session';
@@ -200,8 +201,8 @@ function OrderView() {
         <section className="summary" aria-label="Resumen">
           <ul className="summary-lines">
             {order.items.map((i) => (
-              <li key={`${i.name}-${i.size}`}>
-                <span>{`${i.quantity} x ${i.name}, talla ${i.size}`}</span>
+              <li key={`${i.name}-${i.color}-${i.size}`}>
+                <span>{`${i.quantity} x ${lineName(i.name, i.color, i.size)}`}</span>
                 <span>{cop(i.unitPrice * i.quantity)}</span>
               </li>
             ))}

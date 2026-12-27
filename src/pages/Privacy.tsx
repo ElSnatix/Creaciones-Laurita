@@ -1,15 +1,15 @@
-import { PHONE_DISPLAY, whatsappUrl } from '../lib/format';
+import { LEGAL_NAME, NIT, PHONE_DISPLAY, whatsappUrl } from '../lib/format';
 
 /**
- * Personal data policy accepted at checkout (Ley 1581 de 2012). The owner's legal name, tax
- * identifier and address are still pending and must be added before launch.
+ * Personal data policy accepted at checkout (Ley 1581 de 2012). The owner's address is still
+ * pending and must be added before launch.
  */
 export function Privacy() {
   return (
     <div className="wrap page prose">
       <h1>Tratamiento de datos personales</h1>
       <p>
-        Creaciones Laurita trata tus datos personales según la Ley 1581 de 2012 y sus normas reglamentarias.
+        {LEGAL_NAME}, NIT {NIT}, trata tus datos personales según la Ley 1581 de 2012 y sus normas reglamentarias.
       </p>
       <h2>Qué datos pedimos</h2>
       <p>

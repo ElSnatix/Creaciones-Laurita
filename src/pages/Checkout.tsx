@@ -4,8 +4,9 @@ import { DEPARTMENTS, buyerErrors, cleanBuyer, type Buyer, type BuyerErrors } fr
 import { CatalogState } from '../components/CatalogState';
 import { OpenOrder } from '../components/OpenOrder';
 import { PriceRows } from '../components/PriceSummary';
-import { availableOf, type BagLine } from '../lib/bag';
+import { availableOf, sameVariant, type BagLine } from '../lib/bag';
 import { CheckoutError, type Checkout as Placed, type ShortLine } from '../lib/backend';
+import { lineName } from '../lib/catalog';
 import { cop, whatsappUrl } from '../lib/format';
 import { leaveTo } from '../lib/navigate';
 import { isWompiCheckout } from '../lib/wompi';
@@ -47,9 +48,7 @@ const NO_ORDER = [
 
 /** The bag as the shopper left it, before stock caps it. */
 const bagKeyOf = (bag: BagLine[]) =>
-  JSON.stringify(bag.map((l) => JSON.stringify([l.productId, l.size, l.quantity])).sort());
-
-const lineName = (name: string, size: number) => `${name}, talla ${size}`;
+  JSON.stringify(bag.map((l) => JSON.stringify([l.productId, l.color, l.size, l.quantity])).sort());
 
 /** `canPay` is false where the pay button is not on screen. */
 function failureText(failure: CheckoutError, name: (l: ShortLine) => string, canPay = true): ReactNode {
@@ -60,7 +59,7 @@ function failureText(failure: CheckoutError, name: (l: ShortLine) => string, can
           <p>Algunos productos ya no tienen las unidades que pediste:</p>
           <ul>
             {failure.lines.map((l) => (
-              <li key={`${l.productId}-${l.size}`}>
+              <li key={`${l.productId}-${l.color}-${l.size}`}>
                 {name(l)}: {l.available ? `quedan ${l.available}.` : 'está agotada.'}
               </li>
             ))}
@@ -178,7 +177,7 @@ function CheckoutForm() {
         return product ? [{ ...line, product }] : [];
       })
     : buyable;
-  const nameOf = (l: ShortLine) => lineName(products.find((p) => p.id === l.productId)?.name ?? l.productId, l.size);
+  const nameOf = (l: ShortLine) => lineName(products.find((p) => p.id === l.productId)?.name ?? l.productId, l.color, l.size);
 
   if (catalogStatus !== 'ready' && bag.length)
     return (
@@ -227,7 +226,7 @@ function CheckoutForm() {
       </div>
     );
 
-  const message = ['Hola, quiero comprar:', ...items.map((l) => `${l.quantity} x ${lineName(l.product.name, l.size)}`)].join('\n');
+  const message = ['Hola, quiero comprar:', ...items.map((l) => `${l.quantity} x ${lineName(l.product.name, l.color, l.size)}`)].join('\n');
   if (shipping.cost === null)
     return (
       <div className="wrap page">
@@ -266,7 +265,7 @@ function CheckoutForm() {
       key: newKey(),
       bag: bagKey,
       buyer: buyerKey,
-      lines: items.map(({ productId, size, quantity }) => ({ productId, size, quantity })),
+      lines: items.map(({ productId, color, size, quantity }) => ({ productId, color, size, quantity })),
     };
     const without = () => submissions.current.filter((s) => s.key !== sent.key);
     submissions.current = [...without(), sent];
@@ -282,7 +281,7 @@ function CheckoutForm() {
       if (discarded()) return;
       if (!isWompiCheckout(result.checkoutUrl)) throw new CheckoutError('wompi_link');
       // The order exists and holds the stock: what was bought leaves the bag.
-      for (const l of items) changeQuantity(l.product, l.size, 0);
+      for (const l of items) changeQuantity(l.product, l.color, l.size, 0);
       submissions.current = [];
       rememberOrder(result.code, clean.email);
       clearCheckout();
@@ -317,7 +316,7 @@ function CheckoutForm() {
     </div>
   );
   const short = known.filter((l) => l.quantity < l.requested);
-  const includes = (lines: BagLine[], l: BagLine) => lines.some((x) => x.productId === l.productId && x.size === l.size);
+  const includes = (lines: BagLine[], l: BagLine) => lines.some((x) => sameVariant(x, l));
   // A resend keeps its own units, so only the lines outside it are announced.
   const notices = resend ? short.filter((l) => !includes(resend.lines, l)) : short;
 
@@ -335,8 +334,8 @@ function CheckoutForm() {
           {!!notices.length && (
             <ul className="notice-list">
               {notices.map((l) => (
-                <li key={`${l.productId}-${l.size}`}>
-                  {lineName(l.product.name, l.size)}: {l.quantity ? `quedan ${l.quantity} y tenías ${l.requested}.` : included(l) ? 'está agotada.' : 'está agotada y no se incluye.'}
+                <li key={`${l.productId}-${l.color}-${l.size}`}>
+                  {lineName(l.product.name, l.color, l.size)}: {l.quantity ? `quedan ${l.quantity} y tenías ${l.requested}.` : included(l) ? 'está agotada.' : 'está agotada y no se incluye.'}
                 </li>
               ))}
             </ul>
@@ -390,8 +389,8 @@ function CheckoutForm() {
         <section className="summary" aria-label="Resumen">
           <ul className="summary-lines">
             {priced.lines.map((l) => (
-              <li key={`${l.productId}-${l.size}`}>
-                <span>{`${l.quantity} x ${lineName(l.product.name, l.size)}`}</span>
+              <li key={`${l.productId}-${l.color}-${l.size}`}>
+                <span>{`${l.quantity} x ${lineName(l.product.name, l.color, l.size)}`}</span>
                 <span>{cop(l.lineTotal)}</span>
               </li>
             ))}

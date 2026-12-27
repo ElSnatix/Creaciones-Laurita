@@ -8,11 +8,11 @@ import { CheckoutError, type Backend } from './lib/backend';
 import { SAMPLE_PRODUCTS, type Product } from './lib/catalog';
 import { leaveTo } from './lib/navigate';
 import { ShopProvider } from './state/shop';
-import { ANA, BEA, CHECKOUT, deferred, fakeBackend, orderStatus } from './test/fakeBackend';
+import { ANA, BEA, CHECKOUT, deferred, fakeBackend, orderStatus, withStock } from './test/fakeBackend';
 
 const BALACA: Product = {
-  id: 'balaca-rosa', name: 'Balaca Rosa', category: 'Accesorios', audience: 'Niña', color: 'Rosado', price: 25000,
-  image: '/x.jpg', imageAlt: 'Balaca', stock: { 8: 5 },
+  id: 'balaca-rosa', name: 'Balaca Rosa', category: 'Accesorios', audience: 'Niña', price: 25000,
+  colors: [{ name: 'Rosado', swatch: '#f0609a', image: '/x.jpg', imageAlt: 'Balaca', isSample: false, stock: { '8': 5 } }],
 };
 const WITH_ACCESSORY = [...SAMPLE_PRODUCTS, BALACA];
 
@@ -23,7 +23,11 @@ function open(path: string, backend: Backend | null) {
   router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] });
   return render(<StrictMode><ShopProvider backend={backend}><RouterProvider router={router} /></ShopProvider></StrictMode>);
 }
-const line = (productId: string, size: number, quantity: number) => ({ productId, size, quantity });
+const COLOR: Record<string, string> = {
+  'vestido-elefantita': 'Rojo', 'vestido-globos': 'Rojo', 'conjunto-denim': 'Azul', 'balaca-rosa': 'Rosado',
+};
+const line = (productId: string, size: string, quantity: number, color = COLOR[productId] ?? 'Rojo') =>
+  ({ productId, color, size, quantity });
 const onDevice = (...bag: ReturnType<typeof line>[]) => localStorage.setItem('laurita.bag', JSON.stringify(bag));
 const deviceBag = () => JSON.parse(localStorage.getItem('laurita.bag') ?? '[]');
 const field = (label: string | RegExp) => screen.getByLabelText(label) as HTMLInputElement;
@@ -61,25 +65,25 @@ afterEach(() => {
 });
 
 test('without a configured store the checkout keeps the not-available message', () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   open('/comprar', null);
   screen.getByText(/Esta sección todavía no está disponible/);
   expect(screen.queryByLabelText('Nombre completo')).toBeNull();
 });
 
 test('without a shipping cost it offers WhatsApp with the bag in the message', async () => {
-  onDevice(line('vestido-globos', 8, 2));
+  onDevice(line('vestido-globos', '8', 2));
   const { backend } = fakeBackend();
   backend.loadShipping.mockResolvedValue(null);
   open('/comprar', backend);
   const link = await screen.findByRole('link', { name: 'Pedir por WhatsApp' });
   screen.getByText(/El envío todavía no está disponible en línea/);
-  expect(decodeURIComponent(link.getAttribute('href')!)).toContain('2 x Vestido Globos, talla 8');
+  expect(decodeURIComponent(link.getAttribute('href')!)).toContain('2 x Vestido Globos, Rojo, talla 8');
   expect(screen.queryByLabelText('Nombre completo')).toBeNull();
 });
 
 test('a shipping cost that cannot be loaded can be retried', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.loadShipping.mockRejectedValue(new Error('offline'));
   open('/comprar', backend);
@@ -95,7 +99,7 @@ test('an empty bag has nothing to pay', async () => {
 });
 
 test('the form has labels, autofill hints, departments, the policy link and the totals', async () => {
-  onDevice(line('vestido-globos', 8, 2));
+  onDevice(line('vestido-globos', '8', 2));
   open('/comprar', fakeBackend().backend);
   await screen.findByLabelText('Nombre completo');
   const hints = (label: string | RegExp) => [field(label).getAttribute('autocomplete'), field(label).getAttribute('inputmode')];
@@ -118,7 +122,7 @@ test('the form has labels, autofill hints, departments, the policy link and the 
 });
 
 test('invalid data is explained on each field and nothing is sent', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   open('/comprar', backend);
   await screen.findByLabelText('Nombre completo');
@@ -136,12 +140,12 @@ test('invalid data is explained on each field and nothing is sent', async () => 
   screen.getByText('Escribe un celular o fijo colombiano de 10 números.');
   expect(document.activeElement).toBe(field('Celular'));
   expect(backend.createOrder).not.toHaveBeenCalled();
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
 test('a successful order sends only products, clears what was bought and goes to Wompi', async () => {
-  onDevice(line('vestido-globos', 8, 2), line('no-existe', 8, 1));
+  onDevice(line('vestido-globos', '8', 2), line('no-existe', '8', 1));
   const { backend } = fakeBackend();
   open('/comprar', backend);
   await fill();
@@ -151,16 +155,16 @@ test('a successful order sends only products, clears what was bought and goes to
   expect(backend.createOrder.mock.calls[0][0]).toEqual({
     idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     buyer: REQUEST_BUYER,
-    lines: [line('vestido-globos', 8, 2)],
+    lines: [line('vestido-globos', '8', 2)],
   });
-  expect(deviceBag()).toEqual([line('no-existe', 8, 1)]);
+  expect(deviceBag()).toEqual([line('no-existe', '8', 1)]);
   expect(JSON.parse(sessionStorage.getItem('laurita.order')!)).toEqual({ code: CHECKOUT.code, email: 'ana@example.com' });
   screen.getByText(/Te estamos llevando a Wompi/);
   expect(screen.getByRole('link', { name: 'Ir a pagar' }).getAttribute('href')).toBe(CHECKOUT.checkoutUrl);
 });
 
 test('a signed-in shopper starts with their email and the account bag is cleared before leaving', async () => {
-  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 1)] } }, ANA);
+  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', '8', 1)] } }, ANA);
   open('/comprar', backend);
   await waitFor(() => expect(field('Correo').value).toBe(ANA.email));
   await fill();
@@ -170,7 +174,7 @@ test('a signed-in shopper starts with their email and the account bag is cleared
 });
 
 test('a double click sends one order', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   const pending = deferred<typeof CHECKOUT>();
   backend.createOrder.mockReturnValue(pending.promise);
@@ -186,7 +190,7 @@ test('a double click sends one order', async () => {
 });
 
 test('a retried submission reuses its idempotency value until the data changes', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(new CheckoutError('server_error'));
   open('/comprar', backend);
@@ -199,43 +203,43 @@ test('a retried submission reuses its idempotency value until the data changes',
   const keys = backend.createOrder.mock.calls.map(([request]) => request.idempotencyKey);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
 test('less stock than in the bag is explained and only what is left is ordered', async () => {
-  onDevice(line('vestido-globos', 8, 4), line('vestido-globos', 10, 2));
+  onDevice(line('vestido-globos', '8', 4), line('vestido-globos', '10', 2));
   const { backend } = fakeBackend();
-  backend.loadProducts.mockResolvedValue([{ ...SAMPLE_PRODUCTS[3], stock: { 8: 2, 10: 0 } }]);
+  backend.loadProducts.mockResolvedValue([withStock(SAMPLE_PRODUCTS[3], { 8: 2, 10: 0 })]);
   open('/comprar', backend);
   await fill();
-  screen.getByText('Vestido Globos, talla 8: quedan 2 y tenías 4.');
-  screen.getByText('Vestido Globos, talla 10: está agotada y no se incluye.');
+  screen.getByText('Vestido Globos, Rojo, talla 8: quedan 2 y tenías 4.');
+  screen.getByText('Vestido Globos, Rojo, talla 10: está agotada y no se incluye.');
   await press(PAY);
   await waitFor(() => expect(leaveTo).toHaveBeenCalled());
-  expect(backend.createOrder.mock.calls[0][0].lines).toEqual([line('vestido-globos', 8, 2)]);
+  expect(backend.createOrder.mock.calls[0][0].lines).toEqual([line('vestido-globos', '8', 2)]);
   // The bought line leaves the bag; the sold-out one was not bought and stays.
-  expect(deviceBag()).toEqual([line('vestido-globos', 10, 2)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '10', 2)]);
 });
 
 test('stock refused by the server is explained with a way back to the bag', async () => {
-  onDevice(line('vestido-globos', 8, 3));
+  onDevice(line('vestido-globos', '8', 3));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(
-    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 1 }]),
+    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 1 }]),
   );
   open('/comprar', backend);
   await fill();
   await press(PAY);
-  expect((await screen.findByRole('alert')).textContent).toContain('Vestido Globos, talla 8: quedan 1.');
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 3)]);
+  expect((await screen.findByRole('alert')).textContent).toContain('Vestido Globos, Rojo, talla 8: quedan 1.');
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 3)]);
   expect(leaveTo).not.toHaveBeenCalled();
   await press('Volver al bolso');
   await screen.findByRole('heading', { name: 'Tu bolso' });
 });
 
 test('a total different from the one shown waits for confirmation', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockResolvedValue({ ...CHECKOUT, totalCop: 104900 });
   open('/comprar', backend);
@@ -248,7 +252,7 @@ test('a total different from the one shown waits for confirmation', async () => 
 });
 
 test('a link that does not lead to Wompi is never followed', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockResolvedValue({ ...CHECKOUT, checkoutUrl: 'https://evil.example/p/' });
   open('/comprar', backend);
@@ -256,11 +260,11 @@ test('a link that does not lead to Wompi is never followed', async () => {
   await press(PAY);
   await screen.findByRole('alert');
   expect(leaveTo).not.toHaveBeenCalled();
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
 });
 
 test('three dresses get 10.000 off each in the checkout summary; accessories and shipping do not', async () => {
-  onDevice(line('vestido-globos', 8, 2), line('vestido-elefantita', 0, 1), line('balaca-rosa', 8, 2));
+  onDevice(line('vestido-globos', '8', 2), line('vestido-elefantita', '0-6 meses', 1), line('balaca-rosa', '8', 2));
   const { backend } = fakeBackend();
   backend.loadProducts.mockResolvedValue(WITH_ACCESSORY);
   backend.createOrder.mockResolvedValue({ ...CHECKOUT, totalCop: 2 * 69900 + 79900 + 2 * 25000 + 20000 });
@@ -272,17 +276,17 @@ test('three dresses get 10.000 off each in the checkout summary; accessories and
   expect(text).toContain('Descuento por 3 vestidos o conjuntos−$ 30.000');
   expect(text).toContain('Envío$ 20.000');
   expect(text).toContain(`Total$ ${(2 * 69900 + 79900 + 50000 + 20000).toLocaleString('es-CO')}`);
-  within(summary).getByText('2 x Balaca Rosa, talla 8');
+  within(summary).getByText('2 x Balaca Rosa, Rosado, talla 8');
   // The shown total matches the server's, so the shopper goes straight to Wompi.
   await press(PAY);
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(CHECKOUT.checkoutUrl));
   expect(backend.createOrder.mock.calls[0][0].lines).toEqual([
-    line('vestido-globos', 8, 2), line('vestido-elefantita', 0, 1), line('balaca-rosa', 8, 2),
+    line('vestido-globos', '8', 2), line('vestido-elefantita', '0-6 meses', 1), line('balaca-rosa', '8', 2),
   ]);
 });
 
 test('accessories do not count towards the dress discount', async () => {
-  onDevice(line('vestido-globos', 8, 2), line('balaca-rosa', 8, 3));
+  onDevice(line('vestido-globos', '8', 2), line('balaca-rosa', '8', 3));
   const { backend } = fakeBackend();
   backend.loadProducts.mockResolvedValue(WITH_ACCESSORY);
   open('/comprar', backend);
@@ -293,7 +297,7 @@ test('accessories do not count towards the dress discount', async () => {
 });
 
 test('the bag shows the dress discount from the third dress on', async () => {
-  onDevice(line('vestido-globos', 8, 2), line('balaca-rosa', 8, 1));
+  onDevice(line('vestido-globos', '8', 2), line('balaca-rosa', '8', 1));
   const { backend } = fakeBackend();
   backend.loadProducts.mockResolvedValue(WITH_ACCESSORY);
   open('/bolso', backend);
@@ -302,7 +306,7 @@ test('the bag shows the dress discount from the third dress on', async () => {
   expect(summary()).not.toContain('Descuento por');
   expect(summary()).toContain('Lleva 1 vestido o conjunto más y cada uno te queda $ 10.000 más barato.');
   expect(summary()).toContain('Total de productos$ 184.800');
-  await press('Agregar una unidad de Vestido Globos, talla 8');
+  await press('Agregar una unidad de Vestido Globos, Rojo, talla 8');
   await waitFor(() => expect(summary()).toContain('Descuento por 3 vestidos o conjuntos−$ 30.000'));
   expect(summary()).toContain(`Total de productos$ ${(3 * 69900 + 25000).toLocaleString('es-CO')}`);
   expect(summary()).toContain('El envío se suma al finalizar la compra.');
@@ -311,7 +315,7 @@ test('the bag shows the dress discount from the third dress on', async () => {
 });
 
 test('nothing to pay is explained', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(new CheckoutError('nothing_to_pay'));
   open('/comprar', backend);
@@ -319,11 +323,11 @@ test('nothing to pay is explained', async () => {
   await press(PAY);
   expect((await screen.findByRole('alert')).textContent).toContain('Escríbenos por WhatsApp');
   expect(leaveTo).not.toHaveBeenCalled();
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
 });
 
 test('shipping refused by the server switches to WhatsApp', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(new CheckoutError('shipping_not_configured'));
   open('/comprar', backend);
@@ -331,7 +335,7 @@ test('shipping refused by the server switches to WhatsApp', async () => {
   await press(PAY);
   await screen.findByRole('link', { name: 'Pedir por WhatsApp' });
   expect(leaveTo).not.toHaveBeenCalled();
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
 });
 
 const known = () => sessionStorage.setItem('laurita.order', JSON.stringify({ code: CHECKOUT.code, email: 'ana@example.com' }));
@@ -467,7 +471,7 @@ const go = (path: string) => act(async () => {
 const orderLink = () => screen.queryByRole('link', { name: `Ver mi pedido ${CHECKOUT.code}` });
 
 test('S16e: buyer fields and the submission value survive the policy page and a reload, until the order is done', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
   open('/comprar', backend);
@@ -492,7 +496,7 @@ test('S16e: buyer fields and the submission value survive the policy page and a 
 });
 
 test('S16f: an unpaid order stays reachable from the checkout and the bag until it is paid', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockResolvedValue({ ...CHECKOUT, totalCop: 104900 });
   open('/comprar', backend);
@@ -515,14 +519,14 @@ test('S16f: an unpaid order stays reachable from the checkout and the bag until 
 });
 
 test('S16b: too many unpaid orders is explained and the bag is kept', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(new CheckoutError('too_many_open_orders'));
   open('/comprar', backend);
   await fill();
   await press(PAY);
   expect((await screen.findByRole('alert')).textContent).toContain('Ya tienes 3 pedidos sin pagar');
-  expect(deviceBag()).toEqual([line('vestido-globos', 8, 1)]);
+  expect(deviceBag()).toEqual([line('vestido-globos', '8', 1)]);
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
@@ -531,7 +535,7 @@ test.each([
   ['already_paid', 'Tu pedido anterior ya está pagado'],
   ['not_payable', 'Tu pedido anterior ya no se puede pagar'],
 ])('S16g: after %s the next submission uses a new value', async (reason, text) => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValueOnce(new CheckoutError(reason));
   open('/comprar', backend);
@@ -592,12 +596,12 @@ test.each([
   expect(screen.queryByRole('button', { name: 'Intentar pagar de nuevo' })).toBeNull();
 });
 
-const stocked = (units: number) => [{ ...SAMPLE_PRODUCTS[3], stock: { 8: units, 10: 5 } }];
+const stocked = (units: number) => [withStock(SAMPLE_PRODUCTS[3], { 8: units, 10: 5 })];
 const sent = (backend: ReturnType<typeof fakeBackend>['backend']) => backend.createOrder.mock.calls.map(([request]) => request);
 
 /** A first submission whose answer never arrives, then a reload with `after` units left. */
 async function lostThenReload(before: number, after: number) {
-  onDevice(line('vestido-globos', 8, 2));
+  onDevice(line('vestido-globos', '8', 2));
   const { backend } = fakeBackend();
   backend.loadProducts.mockResolvedValue(stocked(before));
   backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
@@ -614,7 +618,7 @@ async function lostThenReload(before: number, after: number) {
 test.each([[3, 1], [2, 0]])('S16j: with stock %i then %i the lost submission is resent unchanged', async (before, after) => {
   const backend = await lostThenReload(before, after);
   await screen.findByLabelText('Nombre completo');
-  expect(screen.getByRole('region', { name: 'Resumen' }).textContent).toContain('2 x Vestido Globos, talla 8');
+  expect(screen.getByRole('region', { name: 'Resumen' }).textContent).toContain('2 x Vestido Globos, Rojo, talla 8');
   screen.getByText(/Vamos a continuar con el pedido que ya enviaste/);
   expect(screen.queryByText(/está agotada|quedan 1/)).toBeNull();
   await press(PAY);
@@ -627,33 +631,33 @@ test('S16j: a bag the shopper really changed is a new submission', async () => {
   const backend = await lostThenReload(3, 3);
   await screen.findByLabelText('Nombre completo');
   cleanup();
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   open('/comprar', backend);
   await screen.findByLabelText('Nombre completo');
   await press(PAY);
   await waitFor(() => expect(leaveTo).toHaveBeenCalled());
-  expect(sent(backend)[1].lines).toEqual([line('vestido-globos', 8, 1)]);
+  expect(sent(backend)[1].lines).toEqual([line('vestido-globos', '8', 1)]);
   expect(keys(backend)[1]).not.toBe(keys(backend)[0]);
 });
 
 test('S16j: once the server says there was no order, the bag as it is now can be ordered', async () => {
   const backend = await lostThenReload(3, 1);
   backend.createOrder.mockRejectedValueOnce(
-    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 1 }]),
+    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 1 }]),
   );
   await screen.findByLabelText('Nombre completo');
   await press(PAY);
   expect((await screen.findByRole('alert')).textContent).toContain('quedan 1.');
   await press(PAY);
   await waitFor(() => expect(leaveTo).toHaveBeenCalled());
-  expect(sent(backend)[2].lines).toEqual([line('vestido-globos', 8, 1)]);
+  expect(sent(backend)[2].lines).toEqual([line('vestido-globos', '8', 1)]);
   expect(keys(backend)[2]).not.toBe(keys(backend)[0]);
 });
 
 test('S16j: a sold-out refusal of a resent order is explained with a way back to the bag', async () => {
   const backend = await lostThenReload(2, 0);
   backend.createOrder.mockRejectedValueOnce(
-    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 0 }]),
+    new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 0 }]),
   );
   await screen.findByLabelText('Nombre completo');
   await press(PAY);
@@ -668,7 +672,7 @@ const purchaseData = () => {
 };
 
 test('S16k: a sign-out clears the purchase data of this tab; a lost session does not', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   purchaseData();
   const { backend, emit } = fakeBackend({}, ANA);
   open('/bolso', backend);
@@ -682,16 +686,16 @@ test('S16k: a sign-out clears the purchase data of this tab; a lost session does
 });
 
 test('S16k: a sign-out made in another tab empties the open checkout form too', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   purchaseData();
-  const { backend, emit } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 1)] } }, ANA);
+  const { backend, emit } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', '8', 1)] } }, ANA);
   open('/comprar', backend);
   await screen.findByLabelText('Nombre completo');
   expect(field('Nombre completo').value).toBe('Ana Pérez');
   // What the other tab left behind; here the session is only seen to be gone.
   localStorage.setItem('laurita.signed-out', JSON.stringify('ana'));
   localStorage.removeItem('laurita.account');
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   act(() => emit({ user: null, recovery: false }));
   expect(sessionStorage.length).toBe(0);
   expect(screen.queryByDisplayValue('Ana Pérez')).toBeNull();
@@ -711,7 +715,7 @@ test('S16l: viewing an older settled order keeps the link to the pending one', a
 });
 
 test('S16n: the too-many-orders message offers WhatsApp', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   backend.createOrder.mockRejectedValue(new CheckoutError('too_many_open_orders'));
   open('/comprar', backend);
@@ -725,7 +729,7 @@ const stored = () => sessionStorage.getItem('laurita.checkout') ?? '';
 const nameValue = async () => ((await screen.findByLabelText('Nombre completo')) as HTMLInputElement).value;
 /** Ana signed in, with a filled form and an order remembered in the tab. */
 async function signedInWithData() {
-  const fake = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 1)] } }, ANA);
+  const fake = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', '8', 1)] } }, ANA);
   known();
   open('/comprar', fake.backend);
   await waitFor(() => expect(field('Correo').value).toBe(ANA.email));
@@ -740,7 +744,7 @@ test('S16k: after a lost session, another user finds no purchase data; the same 
   expect(await nameValue()).toBe('Ana Pérez');
   act(() => emit({ user: null, recovery: false }));
   cleanup();
-  const again = fakeBackend({ bea: { favorites: [], bag: [line('vestido-globos', 8, 1)] } });
+  const again = fakeBackend({ bea: { favorites: [], bag: [line('vestido-globos', '8', 1)] } });
   open('/comprar', again.backend);
   act(() => again.emit({ user: BEA, recovery: false }));
   await waitFor(() => expect(field('Correo').value).toBe(BEA.email));
@@ -751,7 +755,7 @@ test('S16k: after a lost session, another user finds no purchase data; the same 
 test('S16k: a reload after a sign-out made elsewhere shows no purchase data', async () => {
   await signedInWithData();
   cleanup();
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   // What the tab where Ana signed out, and someone who came and went after her, left behind.
   localStorage.removeItem('laurita.account');
   localStorage.setItem('laurita.signed-out', JSON.stringify('bea'));
@@ -763,7 +767,7 @@ test('S16k: a reload after a sign-out made elsewhere shows no purchase data', as
 });
 
 test('S16k: nothing kept in the tab is shown before the session is known', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   purchaseData();
   const { backend } = fakeBackend();
   backend.subscribeAuth = () => () => {};
@@ -778,7 +782,7 @@ test('S16k: nothing kept in the tab is shown before the session is known', async
 });
 
 test('S16k: data typed as a guest survives signing in', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend, emit } = fakeBackend();
   open('/comprar', backend);
   await fill();
@@ -803,7 +807,7 @@ test.each<[string, (request: ReturnType<typeof deferred<typeof CHECKOUT>>) => vo
 });
 
 test('S16k: leaving for the policy page while the order is being created keeps it recoverable', async () => {
-  onDevice(line('vestido-globos', 8, 1));
+  onDevice(line('vestido-globos', '8', 1));
   const { backend } = fakeBackend();
   const pending = deferred<typeof CHECKOUT>();
   backend.createOrder.mockReturnValue(pending.promise);
@@ -816,7 +820,7 @@ test('S16k: leaving for the policy page while the order is being created keeps i
   expect(orderLink()!.getAttribute('href')).toBe(ORDER_PATH);
 });
 
-const soldOut = () => new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', size: 8, available: 0 }]);
+const soldOut = () => new CheckoutError('insufficient_stock', [{ productId: 'vestido-globos', color: 'Rojo', size: '8', available: 0 }]);
 const CONTINUE = /Vamos a continuar con el pedido que ya enviaste/;
 
 test('S16j: a refused edited submission keeps the unanswered one, and undoing the edit resends it', async () => {
@@ -826,7 +830,7 @@ test('S16j: a refused edited submission keeps the unanswered one, and undoing th
   screen.getByText(CONTINUE);
   await userEvent.type(field('Ciudad'), 'x');
   expect(screen.queryByText(CONTINUE)).toBeNull();
-  screen.getByText('Vestido Globos, talla 8: está agotada.');
+  screen.getByText('Vestido Globos, Rojo, talla 8: está agotada.');
   await press(PAY);
   await screen.findByRole('alert');
   expect(keys(backend)[1]).not.toBe(keys(backend)[0]);
@@ -855,9 +859,9 @@ test.each([
 });
 
 test('S16j: a sold-out line outside the held submission is still announced', async () => {
-  onDevice(line('vestido-globos', 8, 2), line('vestido-globos', 10, 1));
+  onDevice(line('vestido-globos', '8', 2), line('vestido-globos', '10', 1));
   const { backend } = fakeBackend();
-  const stock = (eight: number) => [{ ...SAMPLE_PRODUCTS[3], stock: { 8: eight, 10: 0 } }];
+  const stock = (eight: number) => [withStock(SAMPLE_PRODUCTS[3], { 8: eight, 10: 0 })];
   backend.loadProducts.mockResolvedValue(stock(2));
   backend.createOrder.mockRejectedValueOnce(new CheckoutError('server_error'));
   open('/comprar', backend);
@@ -869,6 +873,6 @@ test('S16j: a sold-out line outside the held submission is still announced', asy
   open('/comprar', backend);
   await screen.findByLabelText('Nombre completo');
   screen.getByText(CONTINUE);
-  screen.getByText('Vestido Globos, talla 10: está agotada y no se incluye.');
+  screen.getByText('Vestido Globos, Rojo, talla 10: está agotada y no se incluye.');
   expect(screen.queryByText(/talla 8: está agotada/)).toBeNull();
 });

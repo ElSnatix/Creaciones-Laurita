@@ -95,7 +95,8 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 700; }
 .page > h1 { margin-bottom: 24px; }
 .product { display: grid; grid-template-columns: minmax(0, 580px) minmax(0, 520px); justify-content: center; gap: 12px 56px; padding-top: 12px; }
 .back { grid-column: 1 / -1; justify-self: start; }
-.product-pic { align-self: start; overflow: hidden; border-radius: 18px; background: var(--blush); }
+.product-media { display: grid; align-self: start; gap: 10px; }
+.product-pic { overflow: hidden; border-radius: 18px; background: var(--blush); }
 .product-pic img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; animation: rise 0.5s var(--ease); }
 .product-info { display: grid; align-content: start; gap: 18px; }
 .product-price { font-size: 1.4rem; }

@@ -7,7 +7,7 @@ import { App } from './App';
 import type { Backend, Saved } from './lib/backend';
 import { SAMPLE_PRODUCTS } from './lib/catalog';
 import { ShopProvider } from './state/shop';
-import { ANA, BEA, PASSWORD, deferred, fakeBackend } from './test/fakeBackend';
+import { ANA, BEA, PASSWORD, deferred, fakeBackend, withStock } from './test/fakeBackend';
 
 let router: ReturnType<typeof createMemoryRouter>;
 function open(path = '/', backend: Backend | null = null) {
@@ -28,7 +28,11 @@ const onDevice = (value: Saved) => {
   localStorage.setItem('laurita.favorites', JSON.stringify(value.favorites));
   localStorage.setItem('laurita.bag', JSON.stringify(value.bag));
 };
-const line = (productId: string, size: number, quantity: number) => ({ productId, size, quantity });
+const COLOR: Record<string, string> = {
+  'vestido-elefantita': 'Rojo', 'vestido-globos': 'Rojo', 'conjunto-denim': 'Azul', 'balaca-rosa': 'Rosado',
+};
+const line = (productId: string, size: string, quantity: number, color = COLOR[productId] ?? 'Rojo') =>
+  ({ productId, color, size, quantity });
 const type = (label: string, value: string) => userEvent.type(screen.getByLabelText(label), value);
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
 async function signIn(email = ANA.email, password = PASSWORD) {
@@ -81,7 +85,7 @@ test('the product page waits for the catalogue instead of saying not found', asy
 });
 
 test('a bag with items is not reported empty while the catalogue loads', () => {
-  onDevice({ favorites: ['vestido-globos'], bag: [line('vestido-globos', 8, 1)] });
+  onDevice({ favorites: ['vestido-globos'], bag: [line('vestido-globos', '8', 1)] });
   const { backend } = fakeBackend();
   backend.loadProducts.mockReturnValue(new Promise(() => {}));
   open('/bolso', backend);
@@ -229,9 +233,9 @@ test('an expired recovery link is explained', () => {
 });
 
 test('signing in merges device data once: union of favorites and larger quantities', async () => {
-  onDevice({ favorites: ['vestido-globos'], bag: [line('vestido-globos', 8, 3), line('conjunto-denim', 8, 1)] });
+  onDevice({ favorites: ['vestido-globos'], bag: [line('vestido-globos', '8', 3), line('conjunto-denim', '8', 1)] });
   const { backend, data } = fakeBackend({
-    ana: { favorites: ['conjunto-denim'], bag: [line('vestido-globos', 8, 1), line('conjunto-denim', 8, 2)] },
+    ana: { favorites: ['conjunto-denim'], bag: [line('vestido-globos', '8', 1), line('conjunto-denim', '8', 2)] },
   });
   open('/cuenta', backend);
   await signIn();
@@ -242,11 +246,11 @@ test('signing in merges device data once: union of favorites and larger quantiti
 
   // Changes made on another device survive a reload: the merge does not run again.
   cleanup();
-  data.ana = { favorites: [], bag: [line('conjunto-denim', 8, 1)] };
+  data.ana = { favorites: [], bag: [line('conjunto-denim', '8', 1)] };
   open('/', fakeBackendWith(backend, ANA));
   await waitFor(() => expect(link(/Bolso/)).toBe('Bolso1'));
   expect(link(/Favoritos/)).toBe('Favoritos');
-  expect(data.ana).toEqual({ favorites: [], bag: [line('conjunto-denim', 8, 1)] });
+  expect(data.ana).toEqual({ favorites: [], bag: [line('conjunto-denim', '8', 1)] });
 });
 
 /** The same server, reached after a reload with the session still stored. */
@@ -268,9 +272,9 @@ test('changes made while signed in are saved to the account', async () => {
   await press('Agregar al bolso');
   await press('Agregar al bolso');
   await press('Guardar en favoritos');
-  await waitFor(() => expect(data.ana).toEqual({ favorites: ['vestido-globos'], bag: [line('vestido-globos', 8, 2)] }));
+  await waitFor(() => expect(data.ana).toEqual({ favorites: ['vestido-globos'], bag: [line('vestido-globos', '8', 2)] }));
   await go('/bolso');
-  await press('Eliminar Vestido Globos, talla 8');
+  await press('Eliminar Vestido Globos, Rojo, talla 8');
   await waitFor(() => expect(data.ana.bag).toEqual([]));
 });
 
@@ -310,19 +314,19 @@ test('edits made while the account is still loading are kept', async () => {
 });
 
 test('adding a unit while the account loads never lowers the saved quantity', async () => {
-  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 3)] } }, ANA);
+  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', '8', 3)] } }, ANA);
   const slow = deferred<Saved>();
   backend.loadSaved.mockReturnValue(slow.promise);
   open('/producto/vestido-globos', backend);
   await userEvent.click(await screen.findByRole('radio', { name: '8' }));
   await press('Agregar al bolso');
   await act(async () => slow.resolve(structuredClone(data.ana)));
-  expect(stored().bag).toEqual([line('vestido-globos', 8, 3)]);
-  expect(data.ana.bag).toEqual([line('vestido-globos', 8, 3)]);
+  expect(stored().bag).toEqual([line('vestido-globos', '8', 3)]);
+  expect(data.ana.bag).toEqual([line('vestido-globos', '8', 3)]);
 });
 
 test('signing out clears the account data and the next user does not get it', async () => {
-  const { backend, data } = fakeBackend({ ana: { favorites: ['vestido-globos'], bag: [line('vestido-globos', 8, 2)] } });
+  const { backend, data } = fakeBackend({ ana: { favorites: ['vestido-globos'], bag: [line('vestido-globos', '8', 2)] } });
   open('/cuenta', backend);
   await signIn();
   await waitFor(() => expect(link(/Bolso/)).toBe('Bolso2'));
@@ -485,14 +489,14 @@ test('signing out warns about removals that never reached the account', async ()
 });
 
 test('a line with less stock than saved is shown capped and not rewritten', async () => {
-  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', 8, 4), line('vestido-globos', 10, 2)] } }, ANA);
-  backend.loadProducts.mockResolvedValue([{ ...SAMPLE_PRODUCTS[3], stock: { 8: 2, 10: 0 } }]);
+  const { backend, data } = fakeBackend({ ana: { favorites: [], bag: [line('vestido-globos', '8', 4), line('vestido-globos', '10', 2)] } }, ANA);
+  backend.loadProducts.mockResolvedValue([withStock(SAMPLE_PRODUCTS[3], { 8: 2, 10: 0 })]);
   open('/bolso', backend);
-  await screen.findByRole('button', { name: 'Eliminar Vestido Globos, talla 8' });
+  await screen.findByRole('button', { name: 'Eliminar Vestido Globos, Rojo, talla 8' });
   await waitFor(() => expect(link(/Bolso/)).toBe('Bolso2'));
   expect(screen.getByRole('region', { name: 'Resumen' }).textContent).toContain('$ 159.800');
   screen.getByText('Agotada');
-  expect(stored().bag).toEqual([line('vestido-globos', 8, 4), line('vestido-globos', 10, 2)]);
+  expect(stored().bag).toEqual([line('vestido-globos', '8', 4), line('vestido-globos', '10', 2)]);
   await go('/producto/vestido-globos');
   await userEvent.click(screen.getByRole('radio', { name: '8' }));
   await press('Agregar al bolso');

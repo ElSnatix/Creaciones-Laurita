@@ -2,7 +2,7 @@ import type { Product } from './catalog';
 
 /**
  * S13 dress discount, for display only: the server prices every order on its own
- * (create_order in supabase/migrations/0002_orders_and_payments.sql). With this many dress
+ * (create_order in supabase/migrations/0003_orders_and_payments.sql). With this many dress
  * units in one order, any model or size, each dress unit costs DRESS_DISCOUNT_COP less.
  * Sets (Conjuntos) count and are discounted as dresses; accessories neither count nor get it;
  * shipping is never discounted.

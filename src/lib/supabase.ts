@@ -2,6 +2,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CheckoutError, type AuthState, type Backend, type Checkout, type OrderStatus } from './backend';
 import type { Product } from './catalog';
 
+type ColorRow = {
+  name: string; swatch: string; image: string; image_alt: string; image_is_sample: boolean; sort_order: number;
+  product_variants: { size: string; stock: number }[];
+};
+
 type Failure = { code?: string; name?: string };
 /** Answers Supabase only gives for emails that already exist; reporting them would reveal that. */
 const REVEALING = ['user_already_exists', 'email_exists', 'over_email_send_rate_limit'];
@@ -42,21 +47,35 @@ export function supabaseBackend(client: SupabaseClient): Backend {
       const { data } = check(
         await client
           .from('products')
-          .select('id, name, category, audience, color, price_cop, image, image_alt, product_sizes (size, stock)')
+          .select(
+            'id, name, category, audience, price_cop, ' +
+              'product_colors (name, swatch, image, image_alt, image_is_sample, sort_order, product_variants (size, stock))',
+          )
           .eq('active', true)
           .order('sort_order')
           .order('id'),
       );
-      return (data ?? []).map((row) => ({
+      type Row = {
+        id: string; name: string; category: Product['category']; audience: Product['audience']; price_cop: number;
+        product_colors: ColorRow[];
+      };
+      // A product still without colors cannot be shown: the owner may add them later.
+      return ((data ?? []) as unknown as Row[]).filter((row) => row.product_colors.length).map((row) => ({
         id: row.id,
         name: row.name,
-        category: row.category as Product['category'],
-        audience: row.audience as Product['audience'],
-        color: row.color,
+        category: row.category,
+        audience: row.audience,
         price: row.price_cop,
-        image: row.image,
-        imageAlt: row.image_alt,
-        stock: Object.fromEntries(row.product_sizes.map((s: { size: number; stock: number }) => [s.size, s.stock])),
+        colors: [...row.product_colors]
+          .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))
+          .map((c) => ({
+            name: c.name,
+            swatch: c.swatch,
+            image: c.image,
+            imageAlt: c.image_alt,
+            isSample: c.image_is_sample,
+            stock: Object.fromEntries(c.product_variants.map((v) => [v.size, v.stock])),
+          })),
       }));
     },
     subscribeAuth(listener) {
@@ -92,11 +111,11 @@ export function supabaseBackend(client: SupabaseClient): Backend {
     async loadSaved(userId) {
       const [favorites, bag] = await Promise.all([
         client.from('favorites').select('product_id').eq('user_id', userId),
-        client.from('bag_items').select('product_id, size, quantity').eq('user_id', userId),
+        client.from('bag_items').select('product_id, color, size, quantity').eq('user_id', userId),
       ]);
       return {
         favorites: (check(favorites).data ?? []).map((row) => row.product_id),
-        bag: (check(bag).data ?? []).map((row) => ({ productId: row.product_id, size: row.size, quantity: row.quantity })),
+        bag: (check(bag).data ?? []).map((row) => ({ productId: row.product_id, color: row.color, size: row.size, quantity: row.quantity })),
       };
     },
     async addFavorites(userId, ids) {
@@ -107,12 +126,15 @@ export function supabaseBackend(client: SupabaseClient): Backend {
       check(await client.from('favorites').delete().eq('user_id', userId).in('product_id', ids));
     },
     async saveBagLines(userId, lines) {
-      const rows = lines.map((l) => ({ user_id: userId, product_id: l.productId, size: l.size, quantity: l.quantity }));
-      check(await client.from('bag_items').upsert(rows, { onConflict: 'user_id,product_id,size' }));
+      const rows = lines.map((l) => ({
+        user_id: userId, product_id: l.productId, color: l.color, size: l.size, quantity: l.quantity,
+      }));
+      check(await client.from('bag_items').upsert(rows, { onConflict: 'user_id,product_id,color,size' }));
     },
     async removeBagLines(userId, lines) {
       for (const l of lines)
-        check(await client.from('bag_items').delete().eq('user_id', userId).eq('product_id', l.productId).eq('size', l.size));
+        check(await client.from('bag_items').delete().eq('user_id', userId).eq('product_id', l.productId)
+          .eq('color', l.color).eq('size', l.size));
     },
     async loadShipping() {
       const { data } = check(await client.from('store_settings').select('shipping_cop').single());

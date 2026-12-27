@@ -1,5 +1,5 @@
 import type { Buyer } from '../../supabase/functions/_shared/checkout.ts';
-import type { BagLine } from './bag';
+import type { BagLine, Variant } from './bag';
 import type { Product } from './catalog';
 import type { Saved } from './saved';
 
@@ -10,9 +10,9 @@ export type AuthUser = { id: string; email: string };
  * sign-out the user asked for; any other missing session may only be unavailable for a while.
  */
 export type AuthState = { user: AuthUser | null; recovery: boolean; signedOut?: boolean };
-export type LineKey = Pick<BagLine, 'productId' | 'size'>;
+export type LineKey = Variant;
 
-/** The client sends only products, sizes and quantities: the server prices everything. */
+/** The client sends only products, colors, sizes and quantities: the server prices everything. */
 export type CheckoutRequest = { idempotencyKey: string; buyer: Buyer; lines: BagLine[] };
 /** `checkoutUrl` is the signed Wompi Web Checkout link; `totalCop` is what the server charges. */
 export type Checkout = { code: string; checkoutUrl: string; totalCop: number };
@@ -29,7 +29,7 @@ export type OrderStatus = {
   createdAt: string;
   carrier: string | null;
   trackingNumber: string | null;
-  items: { name: string; size: number; quantity: number; listPrice: number; unitPrice: number }[];
+  items: { name: string; color: string; size: string; quantity: number; listPrice: number; unitPrice: number }[];
 };
 export type ShortLine = LineKey & { available: number };
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { parseBag } from '../lib/bag';
+import { parseBag, type BagLine } from '../lib/bag';
 import type { AuthState, Backend } from '../lib/backend';
 import type { Product } from '../lib/catalog';
 import { claimPurchase, forgetPurchase } from '../lib/session';
@@ -120,8 +120,10 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
       active.base = apply(active.base!, changes);
       remember({ owner: active.userId, base: active.base });
     };
-    const sold = (id: string, size?: number) =>
-      catalog.current.some((p) => p.id === id && (size === undefined || size in p.stock));
+    const sold = (id: string, line?: BagLine) =>
+      catalog.current.some(
+        (p) => p.id === id && (!line || p.colors.some((c) => c.name === line.color && line.size in c.stock)),
+      );
     try {
       while (session.current === active) {
         const { addFavorites, removeFavorites, setLines, removeLines } = diff(active.base!, current.current);
@@ -134,7 +136,7 @@ export function useAccount(backend: Backend | null, products: Product[], catalog
           await backend!.removeFavorites(active.userId, removeFavorites);
           done({ removeFavorites });
         } else if (setLines.length) {
-          const lines = setLines.filter((l) => sold(l.productId, l.size));
+          const lines = setLines.filter((l) => sold(l.productId, l));
           if (lines.length) await backend!.saveBagLines(active.userId, lines);
           done({ setLines });
         } else if (removeLines.length) {

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { AuthState, Backend, Checkout, CheckoutRequest, OrderStatus, Saved } from '../lib/backend';
-import { SAMPLE_PRODUCTS } from '../lib/catalog';
+import { sameVariant, type Variant } from '../lib/bag';
+import { SAMPLE_PRODUCTS, type Product } from '../lib/catalog';
 import { priceLines } from '../lib/pricing';
 
 export const ANA = { id: 'ana', email: 'ana@example.com' };
@@ -19,6 +20,10 @@ export const serverTotal = (lines: CheckoutRequest['lines']) =>
   priceLines(lines.map((l) => ({ product: SAMPLE_PRODUCTS.find((p) => p.id === l.productId)!, quantity: l.quantity })), SHIPPING)
     .total!;
 
+/** The product in its first color only, with this stock. */
+export const withStock = (product: Product, stock: Record<string, number>): Product =>
+  ({ ...product, colors: [{ ...product.colors[0], stock }] });
+
 /** One Vestido Globos plus 20.000 of shipping. */
 export const orderStatus = (over: Partial<OrderStatus> = {}): OrderStatus => ({
   code: CHECKOUT.code,
@@ -32,7 +37,7 @@ export const orderStatus = (over: Partial<OrderStatus> = {}): OrderStatus => ({
   createdAt: '2030-01-01T10:00:00Z',
   carrier: null,
   trackingNumber: null,
-  items: [{ name: 'Vestido Globos', size: 8, quantity: 1, listPrice: 79900, unitPrice: 79900 }],
+  items: [{ name: 'Vestido Globos', color: 'Rojo', size: '8', quantity: 1, listPrice: 79900, unitPrice: 79900 }],
   ...over,
 });
 
@@ -91,10 +96,10 @@ export function fakeBackend(accounts: Record<string, Saved> = {}, signedIn: Auth
     }),
     saveBagLines: vi.fn(async (id: string, lines: Saved['bag']) => {
       for (const line of lines)
-        of(id).bag = [...of(id).bag.filter((l) => l.productId !== line.productId || l.size !== line.size), { ...line }];
+        of(id).bag = [...of(id).bag.filter((l) => !sameVariant(l, line)), { ...line }];
     }),
-    removeBagLines: vi.fn(async (id: string, lines: { productId: string; size: number }[]) => {
-      of(id).bag = of(id).bag.filter((l) => !lines.some((x) => x.productId === l.productId && x.size === l.size));
+    removeBagLines: vi.fn(async (id: string, lines: Variant[]) => {
+      of(id).bag = of(id).bag.filter((l) => !lines.some((x) => sameVariant(x, l)));
     }),
   } satisfies Backend;
   return { backend, data, emit };

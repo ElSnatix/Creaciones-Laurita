@@ -2,7 +2,7 @@ import { useSearchParams } from 'react-router';
 import { CatalogState } from '../components/CatalogState';
 import { Filters } from '../components/Filters';
 import { ProductCard } from '../components/ProductCard';
-import { filterProducts } from '../lib/catalog';
+import { filterProducts, possibleFilters } from '../lib/catalog';
 import { whatsappUrl } from '../lib/format';
 import { useShop } from '../state/shop';
 
@@ -28,7 +28,7 @@ export function Home() {
         <div>
           <div className="status">
             <span role="status">{results.length} {results.length === 1 ? 'producto' : 'productos'}</span>
-            {params.size > 0 && <button className="link" onClick={reset}>Quitar filtros</button>}
+            {possibleFilters(params).size > 0 && <button className="link" onClick={reset}>Quitar filtros</button>}
           </div>
           {results.length > 0 ? (
             <ul className="grid">{results.map((p) => <ProductCard key={p.id} product={p} />)}</ul>

@@ -80,3 +80,23 @@ test('shipping cost and order status are read from the database', async () => {
   rpc.mockResolvedValue({ data: null, error: { code: 'X' } });
   await expect(backend.loadOrder('C', 'a@example.com')).rejects.toEqual({ code: 'X' });
 });
+
+test('S17: the catalogue is read with its colors and stock; a product without colors is left out', async () => {
+  const color = (name: string, sort_order: number) => ({
+    name, swatch: '#000000', image: `/${name}.jpg`, image_alt: name, image_is_sample: name === 'Azul', sort_order,
+    product_variants: [{ size: '8', stock: 2 }],
+  });
+  const row = { name: 'n', category: 'Vestidos', audience: 'Niña', price_cop: 1000 };
+  const data = [
+    { ...row, id: 'con-colores', product_colors: [color('Azul', 2), color('Rojo', 1)] },
+    { ...row, id: 'sin-colores', product_colors: [] },
+  ];
+  const query = { select: vi.fn(() => query), eq: () => query, order: () => query, then: (ok: (r: unknown) => void) => ok({ data, error: null }) };
+  const backend = supabaseBackend({ auth: { onAuthStateChange: () => {} }, from: () => query } as unknown as SupabaseClient);
+  const loaded = (name: string, isSample: boolean) =>
+    ({ name, swatch: '#000000', image: `/${name}.jpg`, imageAlt: name, isSample, stock: { '8': 2 } });
+  expect(await backend.loadProducts()).toEqual([
+    { id: 'con-colores', name: 'n', category: 'Vestidos', audience: 'Niña', price: 1000, colors: [loaded('Rojo', false), loaded('Azul', true)] },
+  ]);
+  expect(query.select).toHaveBeenCalledWith(expect.stringContaining('product_colors'));
+});

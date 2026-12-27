@@ -3,6 +3,7 @@ import { CatalogState } from '../components/CatalogState';
 import { OpenOrder } from '../components/OpenOrder';
 import { PriceRows } from '../components/PriceSummary';
 import { MAX_PER_LINE, availableOf } from '../lib/bag';
+import { lineName, stockOf } from '../lib/catalog';
 import { cop } from '../lib/format';
 import { DRESS_DISCOUNT_COP, DRESS_DISCOUNT_FROM, priceLines } from '../lib/pricing';
 import { useShop } from '../state/shop';
@@ -43,20 +44,23 @@ export function Bag() {
       <OpenOrder />
       <div className="bag">
         <ul>
-          {priced.lines.map(({ product, size, quantity, listPrice, unitPrice, lineTotal }) => (
-            <li key={`${product.id}-${size}`}>
-              <img src={product.image} alt="" />
+          {priced.lines.map(({ product, color, size, quantity, listPrice, unitPrice, lineTotal }) => {
+            const name = lineName(product.name, color, size);
+            const photo = (product.colors.find((c) => c.name === color) ?? product.colors[0]).image;
+            return (
+            <li key={`${product.id}-${color}-${size}`}>
+              <img src={photo} alt="" />
               <div>
-                <Link to={`/producto/${product.id}`} viewTransition><strong>{product.name}</strong></Link>
-                <p>Talla {size}</p>
+                <Link to={`/producto/${product.id}?color=${encodeURIComponent(color)}`} viewTransition><strong>{product.name}</strong></Link>
+                <p>{color}, talla {size}</p>
                 {!quantity && <p className="error">Agotada</p>}
                 <div className="stepper">
-                  <button aria-label={`Quitar una unidad de ${product.name}, talla ${size}`} onClick={() => changeQuantity(product, size, quantity - 1)}>−</button>
+                  <button aria-label={`Quitar una unidad de ${name}`} onClick={() => changeQuantity(product, color, size, quantity - 1)}>−</button>
                   <span>{quantity}</span>
                   <button
-                    aria-label={`Agregar una unidad de ${product.name}, talla ${size}`}
-                    disabled={quantity >= Math.min(product.stock[size] ?? 0, MAX_PER_LINE)}
-                    onClick={() => changeQuantity(product, size, quantity + 1)}
+                    aria-label={`Agregar una unidad de ${name}`}
+                    disabled={quantity >= Math.min(stockOf(product, color, size), MAX_PER_LINE)}
+                    onClick={() => changeQuantity(product, color, size, quantity + 1)}
                   >
                     +
                   </button>
@@ -66,10 +70,11 @@ export function Bag() {
                 <span>
                   {unitPrice < listPrice && <s className="note">{cop(listPrice * quantity)}</s>} <span>{cop(lineTotal)}</span>
                 </span>
-                <button className="link" aria-label={`Eliminar ${product.name}, talla ${size}`} onClick={() => changeQuantity(product, size, 0)}>Eliminar</button>
+                <button className="link" aria-label={`Eliminar ${name}`} onClick={() => changeQuantity(product, color, size, 0)}>Eliminar</button>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
         <section className="summary" aria-label="Resumen">
           <PriceRows subtotal={priced.subtotal} discount={priced.discount} total={priced.subtotal - priced.discount} totalLabel="Total de productos" />

@@ -9,7 +9,7 @@ export function ProductCard({ product }: { product: Product }) {
   return (
     <li className="card">
       <Link to={`/producto/${product.id}`} viewTransition>
-        <span className="pic"><img src={product.image} alt={product.imageAlt} loading="lazy" /></span>
+        <span className="pic"><img src={product.colors[0].image} alt={product.colors[0].imageAlt} loading="lazy" /></span>
         <span className="name">{product.name}</span>
         <span className="meta">{product.audience}, {sizeRange(product)}</span>
         <span className="price">{cop(product.price)}</span>
